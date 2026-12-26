@@ -171,6 +171,31 @@ void Canvas::icon(Icon i, Box b, SDL_Color c) {
         break;
     case Icon::Fold: tri(cx - h, cy + h * 0.5f, cx + h, cy + h * 0.5f, cx, cy - h * 0.5f); break;
     case Icon::Unfold: tri(cx - h, cy - h * 0.5f, cx + h, cy - h * 0.5f, cx, cy + h * 0.5f); break;
+    case Icon::Shuffle:                          // two lines that swap places
+    case Icon::Repeat: {                         // two halves of a loop
+        const float u = s * 0.72f, t = std::max(1.5f, s * 0.13f) / 2;
+        const auto line = [&](float x1, float y1, float x2, float y2) {
+            x1 = cx + x1 * u; y1 = cy + y1 * u; x2 = cx + x2 * u; y2 = cy + y2 * u;
+            const float n = std::max(0.01f, std::hypot(x2 - x1, y2 - y1)), dx = (x2 - x1) / n * t, dy = (y2 - y1) / n * t;
+            tri(x1 - dx - dy, y1 - dy + dx, x1 - dx + dy, y1 - dy - dx, x2 + dx - dy, y2 + dy + dx);
+            tri(x2 + dx - dy, y2 + dy + dx, x1 - dx + dy, y1 - dy - dx, x2 + dx + dy, y2 + dy - dx);
+        };
+        const auto head = [&](float x, float y, float way) {
+            tri(cx + (x - way * 0.45f) * u, cy + (y - 0.36f) * u, cx + (x - way * 0.45f) * u, cy + (y + 0.36f) * u, cx + x * u, cy + y * u);
+        };
+        if (i == Icon::Shuffle) for (const float d : {1.0f, -1.0f}) {
+            line(-1, -0.55f * d, -0.55f, -0.55f * d);
+            line(-0.55f, -0.55f * d, 0.2f, 0.55f * d);
+            line(0.2f, 0.55f * d, 0.6f, 0.55f * d);
+            head(1.05f, 0.55f * d, 1);
+        }
+        else for (const float d : {1.0f, -1.0f}) {
+            line(-1 * d, 0.05f * d, -1 * d, -0.62f * d);
+            line(-1 * d, -0.62f * d, 0.45f * d, -0.62f * d);
+            head(0.95f * d, -0.62f * d, d);
+        }
+        break;
+    }
     }
 }
 

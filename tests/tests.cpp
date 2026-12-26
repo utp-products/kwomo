@@ -211,6 +211,50 @@ int main(int argc, char** argv) {
         h = listen(e, 10, [&](double t) { if (!changed && t > 0.3) { changed = true; e.setQueue({{1, a}, {4, b}}); } });
         check(h.order == std::vector<unsigned>{1, 4}, "a track added at the last minute is played");
     }
+    {   // repeating
+        const std::string a = tone(dir / "r1.wav", 44100, 2, 22050), b = tone(dir / "r2.wav", 44100, 2, 22050, 22050), gone = (dir / "nowhere.wav").string();
+        Engine e(44100);
+        e.setQueue({{1, a}, {2, b}}, Engine::All);
+        e.play(1);
+        Heard h = listen(e, 1.9);
+        check(!h.ended && h.order == std::vector<unsigned>{1, 2, 1, 2}, "goes back to the top of the list");
+        check(roughness(h.left, 44100, 2000, 80000) < 0.002, "with no gap there either");
+        e.setQueue({{1, a}, {2, b}}, Engine::One);
+        e.play(1);
+        h = listen(e, 1.9);
+        check(!h.ended && h.order == std::vector<unsigned>{1} && sounding(h.left) > 80000, "plays one track over and over");
+        bool changed = false;
+        e.play(1);
+        h = listen(e, 10, [&](double t) { if (!changed && t > 0.3) { changed = true; e.setQueue({{1, a}, {2, b}}); } });
+        check(h.ended && h.order == std::vector<unsigned>{1, 2}, "until told to stop repeating");
+        e.play(2);
+        changed = false;
+        h = listen(e, 0.9, [&](double t) { if (!changed && t > 0.3) { changed = true; e.setQueue({{1, a}, {2, b}}, Engine::All); } });
+        check(!h.ended && h.order == std::vector<unsigned>{2, 1}, "or told to start at the last moment");
+        std::atomic<int> trouble{0};
+        e.onTrouble = [&](unsigned, const std::string&) { ++trouble; };
+        for (const auto loop : {Engine::All, Engine::One}) {
+            trouble = 0;
+            e.setQueue({{7, gone}, {8, gone}, {9, gone}}, loop);
+            e.play(8);
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            check(trouble == (loop == Engine::All ? 3 : 1) && e.now().state == Now::Stopped, "gives up when there's nothing to repeat");
+        }
+        e.setQueue({{7, gone}, {1, a}, {8, gone}}, Engine::All);
+        e.play(7);
+        h = listen(e, 1.4);
+        check(!h.ended && h.order == std::vector<unsigned>{1} && sounding(h.left) > 60000, "but not when one of them plays");
+    }
+    {   // undoing a clear: tracks added in between must not share a number with the ones coming back
+        Playlist p, was;
+        p.add((dir / "r1.wav").string());
+        was = p;
+        p.clear();
+        p.add((dir / "r2.wav").string());
+        was.idsAfter(p);
+        was.add((dir / "r2.wav").string());
+        check(was.at(1).id != p.at(0).id && was.at(1).id != was.at(0).id, "numbers are never used twice");
+    }
     {   // lists
         tone(dir / "sub" / "10 ten.wav", 8000, 1, 800);
         tone(dir / "sub" / "2 two.wav", 8000, 1, 800);

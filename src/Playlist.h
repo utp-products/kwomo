@@ -1,6 +1,7 @@
 #pragma once
 // A list of files, and the XSPF and M3U files that hold one. Nothing here knows about sound or windows.
 
+#include <algorithm>
 #include <atomic>
 #include <string>
 #include <vector>
@@ -39,6 +40,7 @@ public:
     int clearRepeats(unsigned keep = 0);         // of each run, keeps this track if it's there, else the first
     void move(int from, int to);
     void clear() { tracks_.clear(); name_.clear(); }
+    void idsAfter(const Playlist& other) { next_ = std::max(next_, other.next_); }   // new tracks never reuse its ids
     const std::string& name() const { return name_; }   // what the list calls itself, if it does
     double seconds() const;
 

@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -45,7 +46,7 @@ private:
         int focus = 0;                           // the control's name, or 0
         float mx = -1, my = -1;
     };
-    enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List, Find, Words, Repeats };
+    enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List, Find, Words, Repeats, Shuffle, Loop, Open, Clear };
 
     void draw();
     void drawMain();
@@ -63,12 +64,18 @@ private:
     void listChanged();
     void look();
     void addNext();
-    void addFiles(const std::vector<std::string>& paths);
-    void playAt(int i);
+    void addFiles(const std::vector<std::string>& paths, bool instead = false);
+    void playAt(int i);                          // someone chose this one
+    void sound(int i);
+    void playFirst();
+    void queueUp();
+    void setShuffle(bool on);
+    void nextLoop();
     void playPause();
     void step(int by);
     void removeSelected();
     void clearRepeats();
+    void clearList();
     void keepForUndo();
     void undo();
     void openFind();
@@ -84,7 +91,7 @@ private:
     void select(int i);
     void fold(bool on);
     void popOut(bool on);
-    void askOpen();
+    void askOpen(bool instead);
     void askSave();
     void saveTo(const std::string& path);
     void setVolume(float v);
@@ -104,6 +111,10 @@ private:
     Now now_;
     int current_ = -1, selected_ = 0;
     int repeats_ = 0;
+    bool shuffle_ = false;
+    Engine::Loop loop_ = Engine::Once;
+    std::vector<unsigned> order_;                // ids, in the order they'll play while shuffling
+    std::mt19937 dice_{std::random_device{}()};
     bool finding_ = false, typing_ = false;      // looking for something; the keyboard writes in the box
     std::string words_;
     int from_ = 0;                               // where you were, in case nothing turns up
@@ -113,6 +124,7 @@ private:
     float scroll_ = 0;
     float volume_ = 0.8f, seekTo_ = -1;
     bool folded_ = false, quit_ = false, dirty_ = true, remember_ = false, reveal_ = false;
+    bool whole_ = false;                         // named a whole list or folder to start with
     int tall_ = 0, wide_ = 0;                    // window size to go back to when unfolded
     int held_ = 0, dragRow_ = -1;                // what the mouse is holding
     View* heldIn_ = nullptr;
@@ -128,7 +140,8 @@ private:
     std::string soonPath_;
     std::thread adder_;                          // looks through folders, which can take a while on a slow drive
     std::vector<std::string> toAdd_;
-    bool adding_ = false, playFirst_ = false;
+    bool adding_ = false, playFirst_ = false, instead_ = false;
+    int lastTrack_ = 0;                          // where the remembered list was
     std::atomic<bool> measuring_{false}, enough_{false};
 };
 

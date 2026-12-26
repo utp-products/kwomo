@@ -11,7 +11,7 @@ there's room.
 kWomo runs on its own, on any Linux desktop. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.4.0).** It has its first module. Skins and the welcome aren't in it yet.
+**This is an early build (0.5.0).** It has its first module. Skins and the welcome aren't in it yet.
 
 ## Install
 
@@ -19,7 +19,7 @@ On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releas
 
 ```bash
 sudo apt update
-sudo apt install ./kwomo_0.4.0_debian13_amd64.deb
+sudo apt install ./kwomo_0.5.0_debian13_amd64.deb
 ```
 
 It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your menu. To remove it: `sudo apt remove kwomo`.
@@ -65,8 +65,11 @@ trust.
 
 ## Use
 
-Drop files or folders on it, press **Add**, or name them on the command line. Opened with nothing named, it brings back the
-last list. Drag tracks to reorder them.
+Drop files or folders on it, press **Add**, or name them on the command line. Opened with nothing named, it brings back
+the last list. A single song opened by name plays without replacing that list; a playlist or folder takes its place. Drag
+tracks to reorder them.
+
+kWomo only ever reads your music. It writes its own settings and last list, and a playlist when you press **Save**.
 
 | Key | Does |
 |---|---|
@@ -78,8 +81,13 @@ last list. Drag tracks to reorder them.
 | + and - | Volume |
 | F | Fold the playlist away |
 | J or Ctrl+F | Find a song. Enter plays it, Escape goes back to the whole list |
-| Ctrl+Z | Put back what you last removed or cleared |
-| Ctrl+O, Ctrl+S, Ctrl+Q | Add files, save the list, quit |
+| Ctrl+Z | Put back what you last removed, cleared or replaced |
+| S | Shuffle |
+| R | Repeat the list, then one track, then off |
+| Ctrl+O | Open a playlist or files in place of this list |
+| Ctrl+Shift+O | Add to this list instead |
+| Ctrl+N | Clear the list |
+| Ctrl+S, Ctrl+Q | Save the list, quit |
 | Tab | Step through the buttons |
 
 Plays MP3, FLAC and WAV by itself, and shows the artist and title from their tags. Reads XSPF, M3U and M3U8 playlists. Saves XSPF,

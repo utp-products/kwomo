@@ -46,7 +46,8 @@ public:
     std::function<void(unsigned id, const std::string& why)> onTrouble;
     std::function<void()> onEnd;
 
-    void setQueue(std::vector<Item> queue);
+    enum Loop { Once, All, One };                // at the end: stop, start again, or play this track for ever
+    void setQueue(std::vector<Item> queue, Loop loop = Once);
     void play(unsigned id, double from = 0);
     void pause(bool on);
     void stop();
@@ -72,6 +73,7 @@ private:
     void run();
     void restart(unsigned id, double from);      // needs the lock
     unsigned after(unsigned id) const;
+    unsigned following(unsigned id, bool gave);  // after(), for the reader: gives up on a loop with no sound in it
     size_t place(unsigned id) const;             // in queue_, or its size
     mutable size_t near_ = 0;           // needs the lock; 0 at the end
     double heardAt() const;                      // needs the lock
@@ -85,6 +87,9 @@ private:
     std::mutex m_;
     std::condition_variable wake_;
     std::vector<Item> queue_;
+    Loop loop_ = Once;
+    size_t barren_ = 0;                          // tracks in a row that gave nothing
+    bool gave_ = false;                          // whether this one has given something
     std::deque<Mark> marks_;
     std::deque<Rate> rates_;
     bool playing_ = false, active_ = false, ended_ = true, quit_ = false;

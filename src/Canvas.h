@@ -17,7 +17,7 @@ struct Box {
     bool has(float px, float py) const { return px >= x && py >= y && px < x + w && py < y + h; }
 };
 
-enum class Icon { Play, Pause, Previous, Next, Fold, Unfold };
+enum class Icon { Play, Pause, Previous, Next, Fold, Unfold, Shuffle, Repeat };
 enum class Face { Sans, Mono };
 
 class Canvas {

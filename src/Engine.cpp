@@ -26,7 +26,14 @@ size_t Engine::place(unsigned id) const {
 
 unsigned Engine::after(unsigned id) const {
     const size_t i = place(id);
+    if (loop_ == One && i < queue_.size()) return id;
+    if (loop_ == All && i + 1 == queue_.size()) return queue_.front().id;
     return i + 1 < queue_.size() ? queue_[i + 1].id : 0;
+}
+
+unsigned Engine::following(unsigned id, bool gave) {
+    barren_ = gave ? 0 : barren_ + 1;
+    return loop_ != Once && barren_ >= (loop_ == One ? 1 : queue_.size()) ? 0 : after(id);
 }
 
 double Engine::heardAt() const {
@@ -35,6 +42,7 @@ double Engine::heardAt() const {
 }
 
 void Engine::restart(unsigned id, double from) {
+    barren_ = 0;
     ++turn_;
     if (gain_ > 0 && held() > 0) {               // let what was playing fade out over 25 ms
         const size_t n = static_cast<size_t>(std::min<uint64_t>(held(), static_cast<uint64_t>(rate_) / 40));
@@ -59,9 +67,11 @@ void Engine::restart(unsigned id, double from) {
     wake_.notify_all();
 }
 
-void Engine::setQueue(std::vector<Item> queue) {
+void Engine::setQueue(std::vector<Item> queue, Loop loop) {
     std::lock_guard<std::mutex> l(m_);
     queue_ = std::move(queue);
+    loop_ = loop;
+    barren_ = 0;
     if (!active_ || marks_.empty()) return;
     // The next track may already be read ahead. If it isn't next any more, drop it and read the right one.
     bool stale = false;
@@ -221,9 +231,10 @@ void Engine::run() {
             if (d) {
                 decoder = std::move(d);
                 reading_ = id;
+                gave_ = false;
                 marks_.push_back({written_, id, from, decoder->format()});
             } else {                             // skip over it
-                want_ = after(id);
+                want_ = following(id, false);
                 wantFrom_ = 0;
                 if (!want_) { ended_ = true; if (marks_.empty()) active_ = playing_ = false; }
             }
@@ -239,10 +250,11 @@ void Engine::run() {
         if (got) SDL_PutAudioStreamData(convert, in.data(), static_cast<int>(got * static_cast<size_t>(channels) * sizeof(float)));
         l.lock();
         if (turn != turn_) continue;
+        gave_ = gave_ || got;
         bool last = false;
         if (!got) {
             decoder.reset();
-            want_ = after(reading_);
+            want_ = following(reading_, gave_);
             wantFrom_ = 0;
             last = want_ == 0;
             if (last) SDL_FlushAudioStream(convert);
