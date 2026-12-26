@@ -1,5 +1,6 @@
 #include "App.h"
 
+#include "Modules.h"
 #include "Tags.h"
 
 #include <algorithm>
@@ -66,7 +67,11 @@ std::string home() {
     return s;
 }
 
-const SDL_DialogFileFilter kOpenKinds[] = {{"Music and playlists", "mp3;flac;wav;xspf;m3u;m3u8"}, {"All files", "*"}};
+const SDL_DialogFileFilter* openKinds() {
+    static const std::string all = [] { std::string s = "xspf;m3u;m3u8"; for (const auto& e : playableExtensions()) s += ";" + e; return s; }();
+    static const SDL_DialogFileFilter kinds[] = {{"Music and playlists", all.c_str()}, {"All files", "*"}};
+    return kinds;
+}
 const SDL_DialogFileFilter kSaveKinds[] = {{"XSPF playlist", "xspf"}, {"M3U playlist", "m3u8"}};
 
 } // namespace
@@ -86,7 +91,7 @@ App::~App() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.2.2", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.3.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
@@ -138,6 +143,7 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
         for (const Track& t : list_.tracks()) if (t.artist.empty() || t.seconds <= 0) break; else measured_ = t.id;
         listChanged();
     }
+    for (const Module& m : modules()) if (!m.trouble.empty()) say("Didn't load " + m.name + ": " + m.trouble);
     if (!deaf.empty()) say("No sound: " + deaf);
     draw();
     SDL_ShowWindow(main_.canvas->window());
@@ -305,6 +311,7 @@ void App::drawDisplay(Canvas& c, Box b) {
     y += 2;
     x = in.x;
     for (const char* kind : {"MP3", "FLAC", "WAV"}) word(kind, known && f.name == kind ? look_.lit : look_.unlit, 12);
+    if (known && f.name != "MP3" && f.name != "FLAC" && f.name != "WAV") word(f.name, look_.lit, 12);
 }
 
 void App::drawList(View& v, Box b) {
@@ -771,7 +778,7 @@ void App::askOpen() {
         e.user.code = Opened;
         e.user.data1 = t;
         if (!SDL_PushEvent(&e)) delete t;
-    }, this, main_.canvas->window(), kOpenKinds, 2, nullptr, true);
+    }, this, main_.canvas->window(), openKinds(), 2, nullptr, true);
 }
 
 void App::askSave() {

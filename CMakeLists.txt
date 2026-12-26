@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(kwomo VERSION 0.2.2 LANGUAGES CXX)
+project(kwomo VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,8 +12,9 @@ find_package(SDL3 REQUIRED CONFIG)
 find_package(Threads REQUIRED)
 
 # Everything but the window. The tests use only this.
-add_library(kwomo_core STATIC src/Decoder.cpp src/Tags.cpp src/Playlist.cpp src/Engine.cpp)
+add_library(kwomo_core STATIC src/Decoder.cpp src/Tags.cpp src/Playlist.cpp src/Engine.cpp src/Modules.cpp)
 target_include_directories(kwomo_core PUBLIC src)
+target_compile_definitions(kwomo_core PRIVATE KWOMO_MODULE_DIR="${CMAKE_INSTALL_PREFIX}/lib/kwomo/modules")
 target_include_directories(kwomo_core SYSTEM PRIVATE third_party)
 target_link_libraries(kwomo_core PUBLIC SDL3::SDL3 Threads::Threads)
 
@@ -34,9 +35,32 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(kwomo PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+# Modules. Each is built only if what it needs is here, and kWomo runs without any of them.
+option(KWOMO_FFMPEG "Build the FFmpeg module: M4A, Ogg, Opus, WMA and more" ON)
+if(KWOMO_FFMPEG)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(FFMPEG IMPORTED_TARGET libavformat libavcodec libavutil)
+    endif()
+    if(FFMPEG_FOUND)
+        add_library(kwomo-ffmpeg MODULE modules/ffmpeg/ffmpeg.cpp)
+        set_target_properties(kwomo-ffmpeg PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/modules
+            CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+        target_link_libraries(kwomo-ffmpeg PRIVATE PkgConfig::FFMPEG)
+        install(TARGETS kwomo-ffmpeg DESTINATION lib/kwomo/modules)
+    else()
+        message(STATUS "No FFmpeg module: M4A, Ogg, Opus and WMA won't play. It needs libavformat-dev, libavcodec-dev and libavutil-dev.")
+    endif()
+endif()
+install(FILES include/kwomo_module.h DESTINATION include)
+
 enable_testing()
 add_executable(kwomo_tests tests/tests.cpp)
 target_link_libraries(kwomo_tests PRIVATE kwomo_core)
+add_library(beep MODULE tests/module.c)
+set_target_properties(beep PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/test-modules C_VISIBILITY_PRESET hidden)
+add_dependencies(kwomo_tests beep)
+target_compile_definitions(kwomo_tests PRIVATE TEST_MODULES="${CMAKE_BINARY_DIR}/test-modules")
 add_test(NAME kwomo COMMAND kwomo_tests)
 
 install(TARGETS kwomo DESTINATION bin)

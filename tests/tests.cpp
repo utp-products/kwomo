@@ -1,8 +1,11 @@
 // Checks the parts you'd hear go wrong. Makes its own WAV files; pass a folder of music to try real ones too.
 #include "Decoder.h"
 #include "Engine.h"
+#include "Modules.h"
 #include "Playlist.h"
 #include "Tags.h"
+
+#include <SDL3/SDL.h>
 
 #include <chrono>
 #include <cmath>
@@ -81,6 +84,31 @@ int main(int argc, char** argv) {
     const fs::path dir = fs::temp_directory_path() / "kwomo-tests";
     fs::remove_all(dir);
     fs::create_directories(dir / "sub");
+    if (argc < 2) {                              // with a folder of music, use the real modules
+        const fs::path mine = dir / "modules";
+        fs::create_directories(mine);
+        for (const auto& f : fs::recursive_directory_iterator(TEST_MODULES)) if (f.is_regular_file()) fs::copy_file(f, mine / f.path().filename(), fs::copy_options::overwrite_existing);
+        std::ofstream(mine / "broken.so") << "not a library";
+        SDL_setenv_unsafe("KWOMO_MODULES", mine.string().c_str(), 1);
+    }
+    modules();                                   // now, so loading them doesn't hold up a sound check
+#if !defined(_WIN32)
+    if (argc < 2) {   // modules
+        const auto& all = modules();
+        check(all.size() == 2 && all[0].name == "Beep" && all[0].trouble.empty(), "loads a module written in C");
+        check(all.size() == 2 && !all[1].trouble.empty() && !all[1].decoder, "says why another wouldn't load");
+        const std::string beep = (dir / "a.beep").string();
+        std::ofstream(beep) << "BEEP 5000";
+        std::string why;
+        auto d = openDecoder(beep, why);
+        check(d && d->format().name == "BEEP" && d->format().frames == 5000 && looksPlayable(beep), "a module plays what kWomo doesn't");
+        float b[4] = {};
+        check(d && d->seek(1234) && d->read(b, 4) == 4 && b[0] == 0.234f && d->kbps() == 0, "and jumps");
+        check(readTags(beep).title == "Beep", "and says what it's called");
+        std::ofstream(dir / "b.beep") << "nope";
+        check(!openDecoder((dir / "b.beep").string(), why) && why == "it doesn't beep", "or why it can't: " + why);
+    }
+#endif
 
     {   // no gap between files
         const std::string a = tone(dir / "a.wav", 44100, 2, 44100), b = tone(dir / "b.wav", 44100, 2, 44100, 44100);

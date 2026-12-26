@@ -1,4 +1,5 @@
 #include "App.h"
+#include "Modules.h"
 
 #include <SDL3/SDL_main.h>
 
@@ -8,9 +9,15 @@
 int main(int argc, char** argv) {
     std::vector<std::string> files;
     for (int i = 1; i < argc; ++i) {
-        if (!std::strcmp(argv[i], "--version")) { std::puts("kWomo 0.2.2"); return 0; }
+        if (!std::strcmp(argv[i], "--version")) { std::puts("kWomo 0.3.0"); return 0; }
+        if (!std::strcmp(argv[i], "--modules")) {
+            for (const kwomo::Module& m : kwomo::modules())
+                std::printf("%s: %s\n    %s\n", m.name.c_str(), m.trouble.empty() ? m.about.c_str() : ("didn't load: " + m.trouble).c_str(), m.file.c_str());
+            if (kwomo::modules().empty()) std::puts("No modules. kWomo plays MP3, FLAC and WAV by itself.");
+            return 0;
+        }
         if (!std::strcmp(argv[i], "--help")) {
-            std::puts("kwomo [files, folders or playlists]\n\nWith nothing named, it opens the list you had last time.");
+            std::puts("kwomo [files, folders or playlists]\n\nWith nothing named, it opens the list you had last time.\n--modules lists the modules it found.");
             return 0;
         }
         files.push_back(argv[i]);

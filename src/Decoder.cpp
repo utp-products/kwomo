@@ -1,6 +1,7 @@
 #include "Decoder.h"
 
 #include "File.h"
+#include "Modules.h"
 
 #include <algorithm>
 #include <cctype>
@@ -165,6 +166,35 @@ std::string extension(const std::string& path) {
     return e;
 }
 
+// A file a module is playing for us.
+class Borrowed : public Decoder {
+public:
+    Borrowed(const kwomo_decoder* d, void* file, Format f) : d_(d), file_(file), format_(std::move(f)) {}
+    ~Borrowed() override { d_->close(file_); }
+    const Format& format() const override { return format_; }
+    uint64_t read(float* out, uint64_t frames) override { return std::min(frames, d_->read(file_, out, frames)); }
+    bool seek(uint64_t frame) override { return d_->seek(file_, frame) != 0; }
+    int kbps() const override { return d_->kbps ? d_->kbps(file_) : 0; }
+private:
+    const kwomo_decoder* d_;
+    void* file_;
+    Format format_;
+};
+
+std::unique_ptr<Decoder> askModules(const std::string& path, std::string& why) {
+    for (const Module& m : modules()) {
+        if (!m.decoder) continue;
+        kwomo_format f{};
+        char said[200] = {};
+        void* file = m.decoder->open(path.c_str(), &f, said, sizeof said);
+        said[sizeof said - 1] = f.name[sizeof f.name - 1] = 0;
+        if (!file) { if (said[0]) why = said; continue; }
+        auto d = std::make_unique<Borrowed>(m.decoder, file, Format{f.name, f.rate, f.channels, f.bits, f.frames});
+        if (f.rate > 0 && f.channels > 0 && f.channels <= 8) return d;
+    }
+    return nullptr;
+}
+
 template <class T> std::unique_ptr<Decoder> attempt(const std::string& path) {
     auto d = std::make_unique<T>();
     if (!d->open(path) || d->format().rate <= 0 || d->format().channels <= 0) return nullptr;
@@ -174,7 +204,19 @@ template <class T> std::unique_ptr<Decoder> attempt(const std::string& path) {
 } // namespace
 
 const std::vector<std::string>& playableExtensions() {
-    static const std::vector<std::string> all{"mp3", "flac", "wav"};
+    static const std::vector<std::string> all = [] {
+        std::vector<std::string> v{"mp3", "flac", "wav"};
+        for (const Module& m : modules()) {
+            const std::string s = m.decoder ? m.decoder->extensions : "";
+            for (size_t i = 0; i < s.size();) {
+                const size_t e = std::min(s.find(';', i), s.size());
+                const std::string one = s.substr(i, e - i);
+                if (!one.empty() && std::find(v.begin(), v.end(), one) == v.end()) v.push_back(one);
+                i = e + 1;
+            }
+        }
+        return v;
+    }();
     return all;
 }
 
@@ -205,9 +247,13 @@ std::unique_ptr<Decoder> openDecoder(const std::string& path, std::string& why) 
         if (!d) d = attempt<Flac>(path);      // FLAC with an ID3 tag stuck on the front
     } else {
         why = "not a kind of file kWomo plays";
-        return nullptr;
+        return askModules(path, why);
     }
-    if (!d) why = "the file is damaged";
+    if (!d) {
+        why = "the file is damaged";
+        std::string theirs;
+        d = askModules(path, theirs);            // or has the wrong name
+    }
     return d;
 }
 

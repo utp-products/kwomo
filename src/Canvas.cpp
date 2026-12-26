@@ -66,6 +66,10 @@ int nextCode(const std::string& s, size_t& i) {
         if ((b(i) & 0xC0) != 0x80) return '?';
         v = v << 6 | static_cast<int>(b(i++) & 0x3F);
     }
+    // Marks the font lacks, drawn as the nearest one it has.
+    if (v == 0x2010 || v == 0x2011) return '-';
+    if (v == 0x2032) return '\'';
+    if (v == 0x2033) return '"';
     return v;
 }
 

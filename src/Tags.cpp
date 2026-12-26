@@ -1,10 +1,12 @@
 #include "Tags.h"
 
 #include "File.h"
+#include "Modules.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 namespace kwomo {
@@ -196,6 +198,15 @@ Tags readTags(const std::string& path) {
     unsigned char h[12] = {};
     const int64_t at = f.tell();
     const size_t n = f.read(h, 12);
+    const bool ours = front || (n >= 4 && !std::memcmp(h, "fLaC", 4)) || (n == 12 && !std::memcmp(h + 8, "WAVE", 4))
+                      || (n >= 2 && h[0] == 0xFF && (h[1] & 0xE0) == 0xE0);
+    if (!ours)
+        for (const Module& m : modules()) {
+            auto g = std::make_unique<kwomo_tags>();
+            if (!m.decoder || !m.decoder->tags || !m.decoder->tags(path.c_str(), g.get())) continue;
+            g->title[sizeof g->title - 1] = g->artist[sizeof g->artist - 1] = g->album[sizeof g->album - 1] = 0;
+            return {g->title, g->artist, g->album};
+        }
     if (n >= 4 && !std::memcmp(h, "fLaC", 4)) { t = {}; f.seek(at + 4); flac(f, t); }
     else if (n == 12 && !front && !std::memcmp(h + 8, "WAVE", 4)) wav(f, t);
     else if (t.title.empty() || t.artist.empty()) id3v1(f, t);

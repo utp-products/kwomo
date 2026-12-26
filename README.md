@@ -2,7 +2,7 @@
 
 # kWomo
 
-A small, quick audio player. It plays files and playlists, with no gap between tracks, and everything else will be a
+A small, quick audio player. It plays files and playlists, with no gap between tracks, and everything else is a
 module you add if you want it. You get as much or as little as you desire.
 
 The smaller you make the window, the simpler it becomes: title and time when it's tiny, bitrate and meters when
@@ -11,7 +11,7 @@ there's room.
 kWomo runs on its own, on any desktop. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.2.2).** Modules, skins and the welcome aren't in it yet.
+**This is an early build (0.3.0).** It has its first module. Skins and the welcome aren't in it yet.
 
 ## Build
 
@@ -34,6 +34,23 @@ cmake --build build -j && cmake --install build
 
 Used on Linux with Wayland and tested with X11. It is written to run on the BSDs and Haiku as well, and later Windows and macOS.
 
+## Modules
+
+**FFmpeg** plays M4A, Ogg, Opus, WMA and more, using the FFmpeg already on your computer. It is built along with kWomo if
+FFmpeg's development files are there:
+
+```bash
+sudo apt install pkg-config libavformat-dev libavcodec-dev libavutil-dev
+```
+
+Rebuild it when your system moves to a new major version of FFmpeg. Until you do, kWomo says the module didn't load and
+still plays MP3, FLAC and WAV. `kwomo --modules` lists what it found. To leave it out, build with `-DKWOMO_FFMPEG=OFF`.
+
+To write one, start from `include/kwomo_module.h`. It is plain C, so any language that can build a shared library will do;
+`tests/module.c` is a complete one in under 50 lines. A module goes in the `modules` folder beside the program, in
+`lib/kwomo/modules` where kWomo is installed, or in `~/.local/share/kwomo/modules`. It runs inside kWomo, so only add ones you
+trust.
+
 ## Use
 
 Drop files or folders on it, press **Add**, or name them on the command line. Opened with nothing named, it brings back the
@@ -51,7 +68,7 @@ last list. Drag tracks to reorder them.
 | Ctrl+O, Ctrl+S, Ctrl+Q | Add files, save the list, quit |
 | Tab | Step through the buttons |
 
-Plays MP3, FLAC and WAV, and shows the artist and title from their tags. Reads XSPF, M3U and M3U8 playlists. Saves XSPF,
+Plays MP3, FLAC and WAV by itself, and shows the artist and title from their tags. Reads XSPF, M3U and M3U8 playlists. Saves XSPF,
 or M3U8 if you give the file that ending. Files beside a playlist are named relative to it, so you can move them together.
 
 ## How it's put together
@@ -59,6 +76,8 @@ or M3U8 if you give the file that ending. Files beside a playlist are named rela
 | File | Job |
 |---|---|
 | `src/Decoder` | Turns one file into sound |
+| `src/Modules` | Finds modules and loads them |
+| `modules/ffmpeg` | The FFmpeg module |
 | `src/Engine` | Reads ahead on its own thread and joins the tracks. Knows nothing about windows |
 | `src/Tags` | Reads artist, title and album. Never writes to your music |
 | `src/Playlist` | The list, and the files that hold one |
@@ -74,5 +93,6 @@ join two halves of a pure tone and fail if there is a click between them.
 [stb_truetype and stb_image](https://github.com/nothings/stb) (public domain), and the
 [Atkinson Hyperlegible](https://github.com/googlefonts/atkinson-hyperlegible-next) fonts from the Braille Institute (Open Font
 License, in `assets/OFL.txt`). kWomo itself is MIT.
+The FFmpeg module calls [FFmpeg](https://ffmpeg.org) (LGPL 2.1 or later, or GPL, depending on how yours was built) and contains none of it.
 
 The name kWomo, its icon and its banner are Uncle Tallest Productions marks and are not covered by the MIT licence.
