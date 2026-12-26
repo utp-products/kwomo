@@ -1,6 +1,7 @@
 #pragma once
 // A list of files, and the XSPF and M3U files that hold one. Nothing here knows about sound or windows.
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,8 @@ public:
 
     // A file, a folder (everything in it, in order), or a playlist. Returns how many tracks were added.
     int add(const std::string& path);
+    int add(Playlist&& other);                   // everything in it, which keeps nothing
+    void stopWhen(const std::atomic<bool>* flag) { stop_ = flag; }   // gives up adding once this is true
     void remove(int i);
     void move(int from, int to);
     void clear() { tracks_.clear(); name_.clear(); }
@@ -46,6 +49,9 @@ private:
     std::vector<Track> tracks_;
     std::string name_;
     unsigned next_ = 1;
+    mutable int near_ = 0;                       // where find() last looked: it is usually asked for the next one
+    const std::atomic<bool>* stop_ = nullptr;
+    bool stopped() const { return stop_ && *stop_; }
 };
 
 } // namespace kwomo

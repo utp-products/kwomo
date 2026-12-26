@@ -71,7 +71,9 @@ private:
 
     void run();
     void restart(unsigned id, double from);      // needs the lock
-    unsigned after(unsigned id) const;           // needs the lock; 0 at the end
+    unsigned after(unsigned id) const;
+    size_t place(unsigned id) const;             // in queue_, or its size
+    mutable size_t near_ = 0;           // needs the lock; 0 at the end
     double heardAt() const;                      // needs the lock
     uint64_t held() const { return written_ - played_; }
 

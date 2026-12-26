@@ -8,7 +8,7 @@ module you add if you want it. You get as much or as little as you desire.
 The smaller you make the window, the simpler it becomes: title and time when it's tiny, bitrate and meters when
 there's room.
 
-**This is an early build (0.2.1).** Modules, skins and the welcome aren't in it yet.
+**This is an early build (0.2.2).** Modules, skins and the welcome aren't in it yet.
 
 ## Build
 

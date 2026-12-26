@@ -114,8 +114,17 @@ bool natural(const std::string& a, const std::string& b) {
 } // namespace
 
 int Playlist::find(unsigned id) const {
-    for (int i = 0; i < size(); ++i) if (at(i).id == id) return i;
+    for (int i = near_; i < size() && i < near_ + 2; ++i) if (at(i).id == id) return near_ = i;
+    for (int i = 0; i < size(); ++i) if (at(i).id == id) return near_ = i;
     return -1;
+}
+
+int Playlist::add(Playlist&& other) {
+    if (tracks_.empty()) name_ = other.name_;
+    const int n = other.size();
+    for (Track& t : other.tracks_) { t.id = next_++; tracks_.push_back(std::move(t)); }
+    other.clear();
+    return n;
 }
 
 int Playlist::addFile(const std::string& path) {
@@ -132,7 +141,7 @@ int Playlist::add(const std::string& path) {
     const fs::path p = fs::absolute(fs::u8path(path), ec).lexically_normal();
     if (fs::is_directory(p, ec)) {
         std::vector<std::string> found;
-        for (fs::recursive_directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        for (fs::recursive_directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end && !stopped(); it.increment(ec)) {
             std::error_code e2;
             const std::string f = it->path().u8string();
             if (it->is_regular_file(e2) && looksPlayable(f)) found.push_back(f);
@@ -156,7 +165,7 @@ int Playlist::addM3u(const std::string& path, int depth) {
     bool first = true;
     const bool fresh = tracks_.empty() && depth == 0;
     if (fresh) name_.clear();
-    while (std::getline(in, line)) {
+    while (!stopped() && std::getline(in, line)) {
         if (first && line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
         first = false;
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
@@ -200,7 +209,7 @@ int Playlist::addXspf(const std::string& path) {
     const bool fresh = tracks_.empty();
     if (fresh) name_.clear();
     const auto full = [&](const std::string& s) { const fs::path p = fs::u8path(s); return (p.is_relative() ? folder / p : p).lexically_normal(); };
-    for (size_t i = 0; i < x.size();) {
+    for (size_t i = 0; i < x.size() && !stopped();) {
         if (x[i] != '<') {
             const size_t next = std::min(x.find('<', i), x.size());
             text += unescape(x.substr(i, next - i));

@@ -35,14 +35,19 @@ std::string clock(double s) {
     return b;
 }
 
+// A whole library is easier to picture in days.
+std::string lengthOf(double s) {
+    return s >= 2 * 86400 ? std::to_string(static_cast<long>(s / 86400)) + " days" : clock(s);
+}
+
 std::string kilohertz(int hz) {
     char b[24];
     std::snprintf(b, sizeof b, hz % 1000 ? (hz % 100 ? "%.2f kHz" : "%.1f kHz") : "%.0f kHz", hz / 1000.0);
     return b;
 }
 
-enum Told { Length, Trouble, End, Opened, SaveAs, Tagged, Looked };
-struct Tell { unsigned id = 0; double seconds = 0; std::string text; std::vector<std::string> files; };
+enum Told { Length, Trouble, End, Opened, SaveAs, Tagged, Looked, Found };
+struct Tell { unsigned id = 0; double seconds = 0; std::string text; std::vector<std::string> files; Playlist list; };
 
 void SDLCALL feed(void* user, SDL_AudioStream* stream, int more, int) {
     float b[2048];
@@ -70,6 +75,7 @@ App::App() = default;
 
 App::~App() {
     enough_ = true;
+    if (adder_.joinable()) adder_.join();
     if (measurer_.joinable()) measurer_.join();
     if (engine_) saveSettings();
     SDL_DestroyAudioStream(sound_);              // stops the sound card before the engine goes
@@ -80,7 +86,7 @@ App::~App() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.2.1", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.2.2", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
@@ -121,15 +127,15 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
     remember_ = files.empty();
     if (!files.empty()) {
         selected_ = 0;
-        for (const auto& f : files) if (!list_.add(f)) say("Can't find " + f);
-        listChanged();
-        if (!list_.empty()) playAt(0);
+        playFirst_ = true;
+        addFiles(files);
     } else {                                     // opened by itself: put back the last list, ready but quiet
         const int at = selected_;
         std::error_code ec;
         for (const char* last : {"last.xspf", "last.m3u8"})      // before 0.2.1 it was an M3U8
             if (fs::exists(fs::u8path(home() + last), ec)) { list_.add(home() + last); break; }
         selected_ = at;
+        for (const Track& t : list_.tracks()) if (t.artist.empty() || t.seconds <= 0) break; else measured_ = t.id;
         listChanged();
     }
     if (!deaf.empty()) say("No sound: " + deaf);
@@ -169,7 +175,11 @@ void App::run() {
         now_ = engine_->now();
         if (now_.id != was.id || now_.state != was.state) {
             current_ = now_.id ? list_.find(now_.id) : -1;
-            if (current_ >= 0 && now_.id != was.id) reveal_ = true;
+            if (current_ >= 0 && now_.id != was.id) {
+                reveal_ = true;
+                { std::lock_guard<std::mutex> l(soonLock_); soon_ = now_.id; soonPath_ = list_.at(current_).path; }
+                look();
+            }
             SDL_SetWindowTitle(main_.canvas->window(), current_ >= 0 ? (list_.at(current_).label() + " - kWomo").c_str() : "kWomo");
             dirty_ = true;
         }
@@ -349,7 +359,7 @@ void App::drawList(View& v, Box b) {
     std::string foot = note_;
     if (foot.empty() && !list_.empty()) {
         foot = std::to_string(list_.size()) + (list_.size() == 1 ? " track" : " tracks");
-        if (list_.seconds() > 0) foot += ", " + clock(list_.seconds());
+        if (list_.seconds() > 0) foot += ", " + lengthOf(list_.seconds()) + (measuring_ ? " so far" : "");
     }
     c.text(foot, {x + 4, y, right - x - 4, kFoot}, 13, look_.soft, Face::Sans, Canvas::Centre);
 }
@@ -395,7 +405,7 @@ void App::handle(const SDL_Event& e) {
         case Length: if (i >= 0) { list_.at(i).seconds = t->seconds; list_.at(i).trouble.clear(); } break;
         case Trouble:
             if (i >= 0) { list_.at(i).trouble = t->text; say("Skipped " + list_.at(i).label() + ": " + t->text); }
-            if (t->text == kMissing && std::all_of(list_.tracks().begin(), list_.tracks().end(), [](const Track& k) { return k.trouble == kMissing; }))
+            if (t->text == kMissing && std::all_of(list_.tracks().rbegin(), list_.tracks().rend(), [](const Track& k) { return k.trouble == kMissing; }))
                 say("None of these files are there. Is the drive plugged in?");
             break;
         case End: break;
@@ -410,6 +420,18 @@ void App::handle(const SDL_Event& e) {
             }
             break;
         case Opened: addFiles(t->files); break;
+        case Found: {
+            adder_.join();
+            adding_ = false;
+            const bool first = list_.empty();
+            const int n = list_.add(std::move(t->list));
+            listChanged();
+            say(!t->text.empty() ? "Can't find anything to play in " + t->text : "Added " + std::to_string(n) + (n == 1 ? " track" : " tracks"));
+            if (playFirst_ && first && n) playAt(0);
+            if (n) playFirst_ = false;
+            addNext();
+            break;
+        }
         case SaveAs: saveTo(t->text); break;
         }
         dirty_ = true;
@@ -567,7 +589,7 @@ void App::look() {
     std::vector<Job> todo;
     for (const Track& t : list_.tracks())
         if (t.id > measured_) todo.push_back({t.id, t.path, t.seconds <= 0});
-    if (todo.empty()) return;
+    { std::lock_guard<std::mutex> l(soonLock_); if (todo.empty() && !soon_) return; }
     for (const Job& j : todo) measured_ = std::max(measured_, j.id);
     if (measurer_.joinable()) measurer_.join();
     measuring_ = true;
@@ -579,27 +601,54 @@ void App::look() {
             e.user.data1 = new Tell(std::move(t));
             if (!SDL_PushEvent(&e)) delete static_cast<Tell*>(e.user.data1);
         };
-        for (const Job& j : todo) {
-            if (enough_) return;
+        const auto read = [&](const Job& j) {
             const Tags g = readTags(j.path);
             Tell t;
             t.id = j.id;
             if (!g.empty()) { t.files = {g.title, g.artist, g.album}; tell(Tagged, t); }
-            if (!j.length) continue;
+            if (!j.length) return;
             std::string why;
             const auto d = openDecoder(j.path, why);
             if (d && d->format().frames) { t.seconds = static_cast<double>(d->format().frames) / d->format().rate; tell(Length, t); }
+        };
+        const auto readSoon = [&] {
+            Job j{0, {}, false};
+            { std::lock_guard<std::mutex> l(soonLock_); std::swap(j.id, soon_); j.path.swap(soonPath_); }
+            if (j.id) read(j);
+        };
+        for (const Job& j : todo) {
+            if (enough_) return;
+            readSoon();
+            read(j);
         }
+        readSoon();
         measuring_ = false;
         tell(Looked, {});
     });
 }
 
 void App::addFiles(const std::vector<std::string>& paths) {
-    int n = 0;
-    for (const auto& p : paths) n += list_.add(p);
-    listChanged();
-    say(n ? "Added " + std::to_string(n) + (n == 1 ? " track" : " tracks") : "Nothing there kWomo can play");
+    toAdd_.insert(toAdd_.end(), paths.begin(), paths.end());
+    addNext();
+}
+
+void App::addNext() {
+    if (adding_ || toAdd_.empty()) return;
+    adding_ = true;
+    note_ = "Looking for music...";              // until there's something better to say
+    noteUntil_ = 0;
+    dirty_ = true;
+    adder_ = std::thread([this, paths = std::move(toAdd_)] {
+        auto* t = new Tell;
+        t->list.stopWhen(&enough_);
+        for (const auto& p : paths) if (!t->list.add(p) && t->text.empty()) t->text = fs::u8path(p).filename().u8string();
+        SDL_Event e{};
+        e.type = events_;
+        e.user.code = Found;
+        e.user.data1 = t;
+        if (!SDL_PushEvent(&e)) delete t;
+    });
+    toAdd_.clear();
 }
 
 void App::playAt(int i) {

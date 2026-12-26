@@ -8,6 +8,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -61,6 +62,7 @@ private:
 
     void listChanged();
     void look();
+    void addNext();
     void addFiles(const std::vector<std::string>& paths);
     void playAt(int i);
     void playPause();
@@ -102,6 +104,12 @@ private:
     Uint32 events_ = 0;
     std::thread measurer_;                       // finds out how long the unplayed tracks are
     unsigned measured_ = 0;
+    std::mutex soonLock_;                        // the track being played, whose tags can't wait their turn
+    unsigned soon_ = 0;
+    std::string soonPath_;
+    std::thread adder_;                          // looks through folders, which can take a while on a slow drive
+    std::vector<std::string> toAdd_;
+    bool adding_ = false, playFirst_ = false;
     std::atomic<bool> measuring_{false}, enough_{false};
 };
 

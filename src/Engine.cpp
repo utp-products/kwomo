@@ -17,10 +17,16 @@ Engine::~Engine() {
     thread_.join();
 }
 
+// Skipping through thousands of missing files asks for one after the next, so look there first.
+size_t Engine::place(unsigned id) const {
+    for (size_t i = near_; i < queue_.size() && i < near_ + 2; ++i) if (queue_[i].id == id) return near_ = i;
+    for (size_t i = 0; i < queue_.size(); ++i) if (queue_[i].id == id) return near_ = i;
+    return queue_.size();
+}
+
 unsigned Engine::after(unsigned id) const {
-    for (size_t i = 0; i < queue_.size(); ++i)
-        if (queue_[i].id == id) return i + 1 < queue_.size() ? queue_[i + 1].id : 0;
-    return 0;
+    const size_t i = place(id);
+    return i + 1 < queue_.size() ? queue_[i + 1].id : 0;
 }
 
 double Engine::heardAt() const {
@@ -193,7 +199,7 @@ void Engine::run() {
             const unsigned id = want_;
             const double from = wantFrom_;
             std::string path, why;
-            for (const Item& i : queue_) if (i.id == id) path = i.path;
+            if (const size_t at = place(id); at < queue_.size()) path = queue_[at].path;
             l.unlock();
             auto d = openDecoder(path, why);
             if (d && from > 0) {

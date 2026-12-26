@@ -267,6 +267,16 @@ int main(int argc, char** argv) {
         check(u.name() == "Morning 01", "an M3U8 keeps the name too");
         u.add((dir / "moved" / "other.xspf").string());
         check(u.name() == "Morning 01" && u.size() == 4, "adding a second list doesn't rename the first");
+        Playlist big, more;
+        more.add((sb / "s.xspf").string());
+        check(big.add(std::move(more)) == 1 && big.name() == "Morning 01" && more.empty(), "one list takes in another, name and all");
+        big.add(std::move(u));
+        check(big.size() == 5 && big.find(big.at(4).id) == 4 && big.find(big.at(0).id) == 0 && big.find(999) == -1 && big.at(1).id != big.at(0).id, "with ids that stay apart");
+        std::atomic<bool> enough{true};
+        Playlist none;
+        none.stopWhen(&enough);
+        check(none.add(dir.string()) == 0, "stops looking when told");
+        u.add((sb / "s.xspf").string());
         u.clear();
         check(u.name().empty(), "an emptied list has no name");
     }
