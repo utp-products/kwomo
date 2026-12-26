@@ -32,7 +32,9 @@ jobs:
           persist-credentials: false
       - name: The tag and the version must agree
         if: github.ref_type == 'tag'
-        run: grep -q "^project(kwomo VERSION ${GITHUB_REF_NAME#v} " CMakeLists.txt
+        run: |
+          grep -q "^project(kwomo VERSION ${GITHUB_REF_NAME#v} " CMakeLists.txt
+          sh packaging/notes.sh "${GITHUB_REF_NAME#v}"     # and CHANGELOG.md must say what's new
       - name: Build and test
         run: sh packaging/deb.sh
       - name: Install it and see that it runs
@@ -58,6 +60,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: source
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           merge-multiple: true
@@ -65,6 +71,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          sh source/packaging/notes.sh "${GITHUB_REF_NAME#v}" > notes.md
           sha256sum kwomo_*.deb | tee SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --notes-file notes.md --generate-notes \
             --title "kWomo ${GITHUB_REF_NAME#v}" kwomo_*.deb SHA256SUMS
