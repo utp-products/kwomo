@@ -8,7 +8,7 @@ module you add if you want it. You get as much or as little as you desire.
 The smaller you make the window, the simpler it becomes: title and time when it's tiny, bitrate and meters when
 there's room.
 
-kWomo runs on its own, on any desktop. It's also part of koWM, our window manager, and may pick up a few extras there, but
+kWomo runs on its own, on any Linux desktop. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
 **This is an early build (0.4.0).** It has its first module. Skins and the welcome aren't in it yet.
