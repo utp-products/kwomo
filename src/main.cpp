@@ -8,9 +8,9 @@
 int main(int argc, char** argv) {
     std::vector<std::string> files;
     for (int i = 1; i < argc; ++i) {
-        if (!std::strcmp(argv[i], "--version")) { std::puts("kWomo 0.1.0"); return 0; }
+        if (!std::strcmp(argv[i], "--version")) { std::puts("kWomo 0.2.0"); return 0; }
         if (!std::strcmp(argv[i], "--help")) {
-            std::puts("kwomo [files, folders or .m3u8 lists]\n\nWith nothing named, it opens the list you had last time.");
+            std::puts("kwomo [files, folders or playlists]\n\nWith nothing named, it opens the list you had last time.");
             return 0;
         }
         files.push_back(argv[i]);

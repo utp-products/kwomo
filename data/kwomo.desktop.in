@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=kWomo
+GenericName=Audio Player
+Comment=Wake me if it skips
+Exec=@CMAKE_INSTALL_PREFIX@/bin/kwomo %F
+Icon=kwomo
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+MimeType=audio/mpeg;audio/flac;audio/x-flac;audio/wav;audio/x-wav;audio/vnd.wave;application/xspf+xml;audio/x-mpegurl;audio/mpegurl;application/vnd.apple.mpegurl;
+Keywords=music;mp3;flac;playlist;

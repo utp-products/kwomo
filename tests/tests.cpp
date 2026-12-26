@@ -2,6 +2,7 @@
 #include "Decoder.h"
 #include "Engine.h"
 #include "Playlist.h"
+#include "Tags.h"
 
 #include <chrono>
 #include <cmath>
@@ -212,6 +213,61 @@ int main(int argc, char** argv) {
         check(p.find(id) == 0 && p.find(9999) == -1, "finds a track after changes");
     }
 
+    {   // XSPF
+        const fs::path x = dir / "lists";
+        fs::create_directories(x / "a & b");
+        const std::string one = tone(x / "a & b" / "100% caf\xC3\xA9 #1.wav", 8000, 1, 8000), two = tone(dir / "away.wav", 8000, 1, 8000);
+        Playlist p;
+        p.add(one); p.add(two);
+        p.at(0).title = "Salt & <Pepper>"; p.at(0).artist = "Bj\xC3\xB6rk"; p.at(0).album = "A \"B\""; p.at(0).seconds = 1.234;
+        const std::string list = (x / "mine.xspf").string();
+        check(p.save(list), "saves XSPF");
+        Playlist q;
+        check(q.add(list) == 2 && q.at(0).path == one && q.at(1).path == two, "finds the same files again");
+        check(q.at(0).title == p.at(0).title && q.at(0).artist == p.at(0).artist && q.at(0).album == p.at(0).album && std::fabs(q.at(0).seconds - 1.234) < 1e-9, "keeps title, artist, album and length");
+        fs::rename(x, dir / "moved");
+        Playlist m;
+        m.add((dir / "moved" / "mine.xspf").string());
+        check(m.size() == 2 && fs::exists(m.at(0).path), "still works after moving the folder");
+        // The way other players write them: comments, extensions, CDATA, plain spaces, a stream, an entry with no file.
+        std::ofstream(dir / "moved" / "other.xspf") << "\xEF\xBB\xBF<?xml version='1.0'?><!-- <track> --><playlist version='1'>\r\n<title>My list</title><trackList>"
+            "<track><location>a &amp; b/100% caf\xC3\xA9 #1.wav</location><title><![CDATA[R&B <3]]></title><creator>&#66;j&#xF6;rk</creator><duration>61500</duration>"
+            "<extension application='x'><title>wrong</title><vlc:id>4</vlc:id></extension></track>"
+            "<track><title>nothing</title></track><track><location>https://radio.example/live</location></track><track/>"
+            "<track><location>\n   file://" << two << "\n  </location></track></trackList></playlist>";
+        Playlist o;
+        check(o.add((dir / "moved" / "other.xspf").string()) == 3, "reads another player's list: " + std::to_string(o.size()));
+        check(fs::exists(o.at(0).path) && o.at(0).title == "R&B <3" && o.at(0).artist == "Bj\xC3\xB6rk" && o.at(0).seconds == 61.5, "with plain spaces, CDATA and codes");
+        check(o.at(1).path == "https://radio.example/live" && o.at(2).path == two, "keeps a stream in its place");
+        std::string why;
+        check(!openDecoder(o.at(1).path, why) && why.find("stream") != std::string::npos, "and says it can't play one");
+        o.save((dir / "moved" / "again.xspf").string());
+        Playlist r;
+        r.add((dir / "moved" / "again.xspf").string());
+        check(r.size() == 3 && r.at(1).path == o.at(1).path, "without losing it when saving");
+    }
+    {   // tags
+        const auto frame = [](const std::string& id, const std::string& body) {
+            const uint32_t n = static_cast<uint32_t>(body.size());
+            return id + std::string{static_cast<char>(n >> 24), static_cast<char>(n >> 16), static_cast<char>(n >> 8), static_cast<char>(n), 0, 0} + body;
+        };
+        const auto tagged = [&](const std::string& name, char version, const std::string& frames) {
+            const uint32_t n = static_cast<uint32_t>(frames.size());
+            const std::string f = (dir / name).string();
+            std::ofstream(f, std::ios::binary) << "ID3" << version << '\0' << '\0' << static_cast<char>(n >> 21 & 127) << static_cast<char>(n >> 14 & 127)
+                                               << static_cast<char>(n >> 7 & 127) << static_cast<char>(n & 127) << frames;
+            return readTags(f);
+        };
+        using namespace std::string_literals;
+        Tags t = tagged("t1.mp3", 3, frame("APIC", std::string(90000, 'x')) + frame("TIT2", "\x01\xFF\xFE" "C\0a\0f\0\xE9\0\x3D\xD8\x00\xDE"s) + frame("TPE1", "\0Bj\xF6rk\0"s) + frame("TALB", "\x03  Two\nlines "s));
+        check(t.title == "Caf\xC3\xA9\xF0\x9F\x98\x80" && t.artist == "Bj\xC3\xB6rk" && t.album == "Two lines", "MP3 tags in every kind of text: " + t.title + "|" + t.artist + "|" + t.album);
+        t = tagged("t2.mp3", 4, frame("TIT2", "\x03Song"s) + frame("TPE1", "\x03One\0Two\0"s));
+        check(t.title == "Song" && t.artist == "One, Two", "several artists");
+        t = tagged("t3.mp3", 3, frame("TIT2", "\0ok"s) + "TPE1\x7F\x7F\x7F\x7F\0\0"s);
+        check(t.title == "ok" && t.artist.empty(), "a damaged tag");
+        check(readTags(tone(dir / "t4.wav", 8000, 1, 10)).empty() && readTags((dir / "nowhere.mp3").string()).empty(), "no tags at all");
+    }
+
     if (argc > 1) {                              // real music
         Playlist p;
         p.add(argv[1]);
@@ -228,6 +284,8 @@ int main(int argc, char** argv) {
             std::vector<float> b(8192 * static_cast<size_t>(f.channels));
             while ((got = d->read(b.data(), 8192))) n += got;
             const double all = ms();
+            const Tags g = readTags(t.path);
+            if (!g.empty()) std::printf("%s / %s / %s\n", g.title.c_str(), g.artist.c_str(), g.album.c_str());
             d->seek(f.frames / 2);
             const double jump = ms() - all;
             std::printf("%s\n    %s %d Hz %d ch, %.3f s, opens in %.0f ms, decodes at %.0fx, jumps in %.0f ms\n", t.title.c_str(), f.name.c_str(),

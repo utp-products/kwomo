@@ -60,7 +60,7 @@ private:
     View* viewOf(SDL_WindowID id);
 
     void listChanged();
-    void measure();
+    void look();
     void addFiles(const std::vector<std::string>& paths);
     void playAt(int i);
     void playPause();

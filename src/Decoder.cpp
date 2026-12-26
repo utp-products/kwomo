@@ -1,5 +1,7 @@
 #include "Decoder.h"
 
+#include "File.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -20,37 +22,6 @@ namespace fs = std::filesystem;
 
 namespace kwomo {
 namespace {
-
-// The one place that touches the disk.
-struct File {
-    std::FILE* f = nullptr;
-    uint64_t taken = 0;
-
-    ~File() { if (f) std::fclose(f); }
-    bool open(const std::string& path) {
-#ifdef _WIN32
-        f = _wfopen(fs::u8path(path).c_str(), L"rb");
-#else
-        f = std::fopen(path.c_str(), "rb");
-#endif
-        return f != nullptr;
-    }
-    size_t read(void* out, size_t n) { n = std::fread(out, 1, n, f); taken += n; return n; }
-    bool seek(int64_t offset, int whence) {
-#ifdef _WIN32
-        return _fseeki64(f, offset, whence) == 0;
-#else
-        return fseeko(f, static_cast<off_t>(offset), whence) == 0;
-#endif
-    }
-    int64_t tell() {
-#ifdef _WIN32
-        return _ftelli64(f);
-#else
-        return static_cast<int64_t>(ftello(f));
-#endif
-    }
-};
 
 template <class Origin> int whence(Origin o) { return o == 0 ? SEEK_SET : o == 1 ? SEEK_CUR : SEEK_END; }
 
@@ -214,6 +185,7 @@ bool looksPlayable(const std::string& path) {
 
 std::unique_ptr<Decoder> openDecoder(const std::string& path, std::string& why) {
     // Go by what is in the file, not by its name: plenty of ".mp3" files are something else.
+    if (path.find("://") != std::string::npos) { why = "kWomo doesn't play streams"; return nullptr; }
     File probe;
     if (!probe.open(path)) { why = "can't open the file"; return nullptr; }
     unsigned char head[12] = {};

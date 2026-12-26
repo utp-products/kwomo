@@ -1,5 +1,5 @@
 #pragma once
-// A list of files, and the M3U files that hold one. Nothing here knows about sound or windows.
+// A list of files, and the XSPF and M3U files that hold one. Nothing here knows about sound or windows.
 
 #include <string>
 #include <vector>
@@ -8,10 +8,13 @@ namespace kwomo {
 
 struct Track {
     std::string path;
-    std::string title;
+    std::string title;         // from its tags, or the list it came in, or its file name
+    std::string artist, album;
     double seconds = 0;        // 0 until known
     std::string trouble;       // why it wouldn't play, if it wouldn't
     unsigned id = 0;           // stays the same when the list is reordered
+
+    std::string label() const { return artist.empty() ? title : artist + " - " + title; }
 };
 
 class Playlist {
@@ -23,17 +26,19 @@ public:
     const Track& at(int i) const { return tracks_[static_cast<size_t>(i)]; }
     int find(unsigned id) const;                 // -1 if it's gone
 
-    // A file, a folder (everything in it, in order), or an M3U list. Returns how many tracks were added.
+    // A file, a folder (everything in it, in order), or a playlist. Returns how many tracks were added.
     int add(const std::string& path);
     void remove(int i);
     void move(int from, int to);
     void clear() { tracks_.clear(); }
     double seconds() const;
 
-    bool save(const std::string& path) const;    // M3U8, with paths relative to the list where they can be
+    // XSPF if the name ends in .xspf, otherwise M3U8. Files beside the list are named relative to it, so both can move.
+    bool save(const std::string& path) const;
 
 private:
-    int addList(const std::string& path, int depth);
+    int addM3u(const std::string& path, int depth);
+    int addXspf(const std::string& path);
     int addFile(const std::string& path);
     std::vector<Track> tracks_;
     unsigned next_ = 1;

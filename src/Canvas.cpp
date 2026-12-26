@@ -15,10 +15,44 @@
 #pragma GCC diagnostic pop
 #endif
 
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_STATIC
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+#include "stb_image.h"
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
 extern const unsigned char kSans[], kMono[];
+extern const struct Picture { const unsigned char* data; int size; } kIcons[];
+extern const int kIconCount;
 
 namespace kwomo {
 namespace {
+
+// Hands over every size, and the desktop takes the one it wants. MoAS drew the small ones separately.
+void setIcon(SDL_Window* window) {
+    SDL_Surface* all = nullptr;
+    std::vector<stbi_uc*> pixels;
+    for (int i = 0; i < kIconCount; ++i) {
+        int w = 0, h = 0, n = 0;
+        stbi_uc* p = stbi_load_from_memory(kIcons[i].data, kIcons[i].size, &w, &h, &n, 4);
+        if (!p) continue;
+        pixels.push_back(p);
+        SDL_Surface* s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, p, w * 4);
+        if (!all) { all = s; continue; }
+        SDL_AddSurfaceAlternateImage(all, s);
+        SDL_DestroySurface(s);
+    }
+    if (all) SDL_SetWindowIcon(window, all);
+    SDL_DestroySurface(all);
+    for (stbi_uc* p : pixels) stbi_image_free(p);
+}
 
 // Next character, moving `i` past it. Anything that isn't UTF-8 becomes a question mark.
 int nextCode(const std::string& s, size_t& i) {
@@ -46,6 +80,7 @@ Canvas::Canvas(const char* title, int w, int h) {
     window_ = SDL_CreateWindow(title, static_cast<int>(static_cast<float>(w) * s), static_cast<int>(static_cast<float>(h) * s),
                                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
     if (!window_) return;
+    setIcon(window_);
     renderer_ = SDL_CreateRenderer(window_, nullptr);
     if (!renderer_) return;
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);

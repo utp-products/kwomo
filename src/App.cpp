@@ -1,5 +1,7 @@
 #include "App.h"
 
+#include "Tags.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -39,7 +41,7 @@ std::string kilohertz(int hz) {
     return b;
 }
 
-enum Told { Length, Trouble, End, Opened, SaveAs, Measured };
+enum Told { Length, Trouble, End, Opened, SaveAs, Tagged, Looked };
 struct Tell { unsigned id = 0; double seconds = 0; std::string text; std::vector<std::string> files; };
 
 void SDLCALL feed(void* user, SDL_AudioStream* stream, int more, int) {
@@ -59,8 +61,8 @@ std::string home() {
     return s;
 }
 
-const SDL_DialogFileFilter kOpenKinds[] = {{"Music and playlists", "mp3;flac;wav;m3u;m3u8"}, {"All files", "*"}};
-const SDL_DialogFileFilter kSaveKinds[] = {{"Playlist", "m3u8"}};
+const SDL_DialogFileFilter kOpenKinds[] = {{"Music and playlists", "mp3;flac;wav;xspf;m3u;m3u8"}, {"All files", "*"}};
+const SDL_DialogFileFilter kSaveKinds[] = {{"XSPF playlist", "xspf"}, {"M3U playlist", "m3u8"}};
 
 } // namespace
 
@@ -78,8 +80,12 @@ App::~App() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.1.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.2.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
+#if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
+    // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
+    if (SDL_getenv("WAYLAND_DISPLAY")) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO)) { why = SDL_GetError(); return false; }
     events_ = SDL_RegisterEvents(1);
     loadSettings();
@@ -164,7 +170,7 @@ void App::run() {
         if (now_.id != was.id || now_.state != was.state) {
             current_ = now_.id ? list_.find(now_.id) : -1;
             if (current_ >= 0 && now_.id != was.id) reveal_ = true;
-            SDL_SetWindowTitle(main_.canvas->window(), current_ >= 0 ? (list_.at(current_).title + " - kWomo").c_str() : "kWomo");
+            SDL_SetWindowTitle(main_.canvas->window(), current_ >= 0 ? (list_.at(current_).label() + " - kWomo").c_str() : "kWomo");
             dirty_ = true;
         }
         if (now_.state == Now::Playing) quietSince_ = 0;
@@ -238,7 +244,7 @@ void App::drawDisplay(Canvas& c, Box b) {
     const Box in{b.x + 10, b.y + 7, b.w - 20, b.h - 14};
     const bool some = now_.id != 0 && current_ >= 0;
     const bool hidden = folded_ || popped_.canvas;
-    const std::string title = hidden && !note_.empty() ? note_ : some ? list_.at(current_).title : list_.empty() ? "Drop some music here" : "kWomo";
+    const std::string title = hidden && !note_.empty() ? note_ : some ? list_.at(current_).label() : list_.empty() ? "Drop some music here" : "kWomo";
     const float big = step == 3 ? 24 : 17, top = step == 3 ? 30 : 22;
     const std::string time = some ? clock(seekTo_ >= 0 ? static_cast<double>(seekTo_) * now_.length : now_.seconds) : "";
     const float tw = time.empty() ? 0 : c.textWidth(time, big, Face::Mono);
@@ -316,7 +322,7 @@ void App::drawList(View& v, Box b) {
         const SDL_Color ink = on ? look_.onAccent : t.trouble.empty() ? look_.text : look_.soft;
         const std::string len = !t.trouble.empty() ? "won't play" : t.seconds > 0 ? clock(t.seconds) : "";
         const float lw = len.empty() ? 0 : c.textWidth(len, 13, Face::Sans) + 12;
-        c.text(std::to_string(i + 1) + ". " + t.title, {r.x + 8, r.y, r.w - 16 - lw, r.h}, 14, ink);
+        c.text(std::to_string(i + 1) + ". " + t.label(), {r.x + 8, r.y, r.w - 16 - lw, r.h}, 14, ink);
         c.text(len, {r.x, r.y, r.w - 8, r.h}, 13, ink, Face::Sans, Canvas::Right);
         Hot h{Hot::Row, r, List, {}, {}, i};
         // Rows half out of sight only answer where they can be seen.
@@ -388,10 +394,19 @@ void App::handle(const SDL_Event& e) {
         switch (e.user.code) {
         case Length: if (i >= 0) { list_.at(i).seconds = t->seconds; list_.at(i).trouble.clear(); } break;
         case Trouble:
-            if (i >= 0) { list_.at(i).trouble = t->text; say("Skipped " + list_.at(i).title + ": " + t->text); }
+            if (i >= 0) { list_.at(i).trouble = t->text; say("Skipped " + list_.at(i).label() + ": " + t->text); }
             break;
         case End: break;
-        case Measured: measure(); break;                // in case the list grew meanwhile
+        case Looked: look(); break;                     // in case the list grew meanwhile
+        case Tagged:
+            if (i >= 0 && !t->files[0].empty()) {
+                Track& k = list_.at(i);
+                k.title = t->files[0];
+                k.artist = t->files[1];
+                k.album = t->files[2];
+                if (i == current_) SDL_SetWindowTitle(main_.canvas->window(), (k.label() + " - kWomo").c_str());
+            }
+            break;
         case Opened: addFiles(t->files); break;
         case SaveAs: saveTo(t->text); break;
         }
@@ -540,36 +555,41 @@ void App::listChanged() {
     current_ = now_.id ? list_.find(now_.id) : -1;
     selected_ = std::clamp(selected_, 0, std::max(0, list_.size() - 1));
     dirty_ = true;
-    measure();
+    look();
 }
 
-void App::measure() {
+// Finds out, in the background, what each new track is called and how long it is.
+void App::look() {
     if (measuring_) return;
-    std::vector<Item> todo;
-    for (const Track& t : list_.tracks()) if (t.seconds <= 0 && t.trouble.empty() && t.id > measured_) todo.push_back({t.id, t.path});
+    struct Job { unsigned id; std::string path; bool length; };
+    std::vector<Job> todo;
+    for (const Track& t : list_.tracks())
+        if (t.id > measured_) todo.push_back({t.id, t.path, t.seconds <= 0});
     if (todo.empty()) return;
-    for (const Item& i : todo) measured_ = std::max(measured_, i.id);
+    for (const Job& j : todo) measured_ = std::max(measured_, j.id);
     if (measurer_.joinable()) measurer_.join();
     measuring_ = true;
     measurer_ = std::thread([this, todo = std::move(todo)] {
-        const auto tell = [this](Told what, unsigned id, double s) {
+        const auto tell = [this](Told what, Tell t) {
             SDL_Event e{};
             e.type = events_;
             e.user.code = what;
-            auto* t = new Tell;
-            t->id = id;
-            t->seconds = s;
-            e.user.data1 = t;
-            if (!SDL_PushEvent(&e)) delete t;
+            e.user.data1 = new Tell(std::move(t));
+            if (!SDL_PushEvent(&e)) delete static_cast<Tell*>(e.user.data1);
         };
-        for (const Item& i : todo) {
+        for (const Job& j : todo) {
             if (enough_) return;
+            const Tags g = readTags(j.path);
+            Tell t;
+            t.id = j.id;
+            if (!g.empty()) { t.files = {g.title, g.artist, g.album}; tell(Tagged, t); }
+            if (!j.length) continue;
             std::string why;
-            const auto d = openDecoder(i.path, why);
-            if (d && d->format().frames) tell(Length, i.id, static_cast<double>(d->format().frames) / d->format().rate);
+            const auto d = openDecoder(j.path, why);
+            if (d && d->format().frames) { t.seconds = static_cast<double>(d->format().frames) / d->format().rate; tell(Length, t); }
         }
         measuring_ = false;
-        tell(Measured, 0, 0);
+        tell(Looked, {});
     });
 }
 
@@ -714,12 +734,13 @@ void App::askSave() {
         e.user.code = SaveAs;
         e.user.data1 = t;
         if (!SDL_PushEvent(&e)) delete t;
-    }, this, main_.canvas->window(), kSaveKinds, 1, nullptr);
+    }, this, main_.canvas->window(), kSaveKinds, 2, nullptr);
 }
 
 void App::saveTo(const std::string& path) {
     fs::path p = fs::u8path(path);
-    if (!p.has_extension()) p += ".m3u8";
+    const std::string e = p.extension().u8string();
+    if (e != ".xspf" && e != ".m3u8" && e != ".m3u") p += ".xspf";
     say(list_.save(p.u8string()) ? "Saved " + p.filename().u8string() : "Couldn't save " + p.filename().u8string());
 }
 

@@ -1,0 +1,18 @@
+# Writes the fonts and window icons out as C++ arrays.
+function(embed name file)
+    file(READ ${DIR}/${file} hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
+    file(APPEND ${OUT}.tmp "const unsigned char ${name}[] = {${bytes}};\n")
+endfunction()
+
+file(WRITE ${OUT}.tmp "extern const unsigned char kSans[], kMono[];\n")
+embed(kSans AtkinsonHyperlegibleNext-Medium.ttf)
+embed(kMono AtkinsonHyperlegibleMono-Medium.ttf)
+set(list "")
+foreach(size 32 16 22 24 48 64 128)
+    embed(kIcon${size} icons/kwomo-${size}.png)
+    string(APPEND list "{kIcon${size}, sizeof kIcon${size}}, ")
+endforeach()
+file(APPEND ${OUT}.tmp "extern const struct Picture { const unsigned char* data; int size; } kIcons[];\nconst Picture kIcons[] = {${list}};\n")
+file(APPEND ${OUT}.tmp "extern const int kIconCount;\nconst int kIconCount = 7;\n")
+file(RENAME ${OUT}.tmp ${OUT})
