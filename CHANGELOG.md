@@ -1,0 +1,32 @@
+# Changes
+
+What's new in each version, newest first. A release's notes on GitHub come from here.
+
+## Next
+
+- No more stray PipeWire messages in the terminal on computers where PipeWire isn't running.
+
+## 0.5.0
+
+**New**
+
+- **Shuffle:** press S, or the button beside the volume. The list you see stays in its own order.
+- **Repeat:** R steps through the whole list, one track, and off.
+- **Clear:** empties the list (Ctrl+N).
+- **Open:** a playlist, files or both, in place of the current list (Ctrl+O).
+
+Ctrl+Z takes back a Clear or an Open. In a narrow window some buttons hide, but the keys still work.
+
+**Changed**
+
+- Add is now Ctrl+Shift+O.
+
+**Fixed**
+
+- A playlist or folder opened from the command line or a file manager is now remembered as the last list. A single song isn't,
+  so opening one can't wipe out the list you had.
+
+## 0.4.0
+
+The first public build. It plays MP3, FLAC and WAV by itself, and M4A, Ogg, Opus, WMA and more through FFmpeg, with no gap
+between tracks. It reads and saves playlists, searches them as you type, and clears songs listed twice in a row.

@@ -1,6 +1,7 @@
 # Making a release
 
-1. Set the version in `CMakeLists.txt`, `src/main.cpp`, `src/App.cpp` and `README.md`. Commit and push.
+1. Set the version in `CMakeLists.txt`, `src/main.cpp`, `src/App.cpp` and `README.md`. In `CHANGELOG.md`, rename **Next** to
+   the version: that part becomes the release notes. Commit and push.
 2. Tag it and push the tag: `git tag v0.5.0 && git push origin v0.5.0`.
 3. The mirror carries the tag to GitHub, where the **Release** action builds, tests and installs a package for Debian 13 and
    Ubuntu 26.04.
