@@ -1,7 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/kwomo-banner-readme-dark.png">
-  <img alt="kWomo. Wake me if it skips." src="assets/kwomo-banner-readme-light.png">
-</picture>
+<img alt="kWomo. Wake me if it skips." src="assets/kwomo-banner-readme.png" width="700">
 
 # kWomo
 
