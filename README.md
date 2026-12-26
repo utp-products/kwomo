@@ -15,10 +15,12 @@ it will never need it.
 
 ## Build
 
-You need CMake 3.16, a C++17 compiler and SDL3.
+You need CMake 3.16, a C and C++17 compiler, and SDL3. For M4A, Ogg, Opus and WMA you also need pkg-config and FFmpeg's
+development files; leave out the second line below if you don't want those.
 
 ```bash
 sudo apt install cmake g++ libsdl3-dev      # Debian 13 or newer, Ubuntu 25.04 or newer
+sudo apt install pkg-config libavformat-dev libavcodec-dev libavutil-dev
 cmake -S . -B build && cmake --build build -j
 ./build/kwomo ~/Music
 ```
@@ -37,11 +39,7 @@ Used on Linux with Wayland and tested with X11. It is written to run on the BSDs
 ## Modules
 
 **FFmpeg** plays M4A, Ogg, Opus, WMA and more, using the FFmpeg already on your computer. It is built along with kWomo if
-FFmpeg's development files are there:
-
-```bash
-sudo apt install pkg-config libavformat-dev libavcodec-dev libavutil-dev
-```
+FFmpeg's development files are there (see Build).
 
 Rebuild it when your system moves to a new major version of FFmpeg. Until you do, kWomo says the module didn't load and
 still plays MP3, FLAC and WAV. `kwomo --modules` lists what it found. To leave it out, build with `-DKWOMO_FFMPEG=OFF`.
