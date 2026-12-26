@@ -93,6 +93,21 @@ App::~App() {
     SDL_Quit();
 }
 
+// SDL tries PipeWire first even where it isn't running, and its library then complains in the terminal.
+static bool startAudio() {
+#ifdef SDL_PLATFORM_LINUX
+    const char* at = SDL_getenv("PIPEWIRE_RUNTIME_DIR");
+    if (!at) at = SDL_getenv("XDG_RUNTIME_DIR");
+    std::error_code ec;
+    if (!SDL_getenv("PIPEWIRE_REMOTE") && !(at && fs::exists(fs::path(at) / "pipewire-0", ec))) {
+        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "pulseaudio,alsa");   // SDL_AUDIO_DRIVER in the environment still wins
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO)) return true;
+        SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
+    }
+#endif
+    return SDL_InitSubSystem(SDL_INIT_AUDIO);
+}
+
 bool App::start(const std::vector<std::string>& files, std::string& why) {
     SDL_SetAppMetadata("kWomo", "0.5.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
@@ -107,7 +122,7 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
     // Play at the sound card's own rate, so sound is converted once at most.
     int rate = 48000;
     std::string deaf;
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+    if (startAudio()) {
         SDL_AudioSpec have{};
         if (SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &have, nullptr) && have.freq >= 8000) rate = have.freq;
     }
