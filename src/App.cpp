@@ -1,0 +1,759 @@
+#include "App.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+
+namespace fs = std::filesystem;
+
+namespace kwomo {
+namespace {
+
+constexpr float kPad = 8, kGap = 6, kRow = 26, kFoot = 28, kButton = 32, kSeek = 16;
+constexpr int kLeast = 190;                      // narrowest useful window
+
+// The smaller the window, the less the display says.
+struct Step { float width, height; };
+constexpr Step kSteps[] = {{0, 36}, {270, 58}, {390, 78}, {510, 136}};
+float headHeight(int step) { return kPad + kSteps[step].height + kGap + kSeek + kGap + kButton + kPad; }
+int stepFor(float w, float h) {
+    int s = 0;
+    for (int i = 1; i < 4; ++i) if (w >= kSteps[i].width && h >= headHeight(i) - 1) s = i;
+    return s;
+}
+int stepWanted(float w) { return stepFor(w, 1e9f); }
+
+std::string clock(double s) {
+    const long t = static_cast<long>(std::max(0.0, s));
+    char b[32];
+    if (t >= 3600) std::snprintf(b, sizeof b, "%ld:%02ld:%02ld", t / 3600, t / 60 % 60, t % 60);
+    else std::snprintf(b, sizeof b, "%ld:%02ld", t / 60, t % 60);
+    return b;
+}
+
+std::string kilohertz(int hz) {
+    char b[24];
+    std::snprintf(b, sizeof b, hz % 1000 ? (hz % 100 ? "%.2f kHz" : "%.1f kHz") : "%.0f kHz", hz / 1000.0);
+    return b;
+}
+
+enum Told { Length, Trouble, End, Opened, SaveAs, Measured };
+struct Tell { unsigned id = 0; double seconds = 0; std::string text; std::vector<std::string> files; };
+
+void SDLCALL feed(void* user, SDL_AudioStream* stream, int more, int) {
+    float b[2048];
+    while (more > 0) {
+        const int frames = std::min(1024, (more + 7) / 8);
+        static_cast<Engine*>(user)->pull(b, frames);
+        SDL_PutAudioStreamData(stream, b, frames * 8);
+        more -= frames * 8;
+    }
+}
+
+std::string home() {
+    char* p = SDL_GetPrefPath(nullptr, "kwomo");
+    const std::string s = p ? p : "";
+    SDL_free(p);
+    return s;
+}
+
+const SDL_DialogFileFilter kOpenKinds[] = {{"Music and playlists", "mp3;flac;wav;m3u;m3u8"}, {"All files", "*"}};
+const SDL_DialogFileFilter kSaveKinds[] = {{"Playlist", "m3u8"}};
+
+} // namespace
+
+App::App() = default;
+
+App::~App() {
+    enough_ = true;
+    if (measurer_.joinable()) measurer_.join();
+    if (engine_) saveSettings();
+    SDL_DestroyAudioStream(sound_);              // stops the sound card before the engine goes
+    engine_.reset();
+    popped_.canvas.reset();
+    main_.canvas.reset();
+    SDL_Quit();
+}
+
+bool App::start(const std::vector<std::string>& files, std::string& why) {
+    SDL_SetAppMetadata("kWomo", "0.1.0", "org.uncletallest.kwomo");
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
+    if (!SDL_Init(SDL_INIT_VIDEO)) { why = SDL_GetError(); return false; }
+    events_ = SDL_RegisterEvents(1);
+    loadSettings();
+
+    // Play at the sound card's own rate, so sound is converted once at most.
+    int rate = 48000;
+    std::string deaf;
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        SDL_AudioSpec have{};
+        if (SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &have, nullptr) && have.freq >= 8000) rate = have.freq;
+    }
+    engine_ = std::make_unique<Engine>(rate);
+    const auto tell = [this](Told what, Tell t) {
+        SDL_Event e{};
+        e.type = events_;
+        e.user.code = what;
+        e.user.data1 = new Tell(std::move(t));
+        if (!SDL_PushEvent(&e)) delete static_cast<Tell*>(e.user.data1);
+    };
+    engine_->onLength = [tell](unsigned id, double s) { Tell t; t.id = id; t.seconds = s; tell(Length, std::move(t)); };
+    engine_->onTrouble = [tell](unsigned id, const std::string& w) { Tell t; t.id = id; t.text = w; tell(Trouble, std::move(t)); };
+    engine_->onEnd = [tell] { tell(End, {}); };
+    engine_->setVolume(volume_);
+    const SDL_AudioSpec ours{SDL_AUDIO_F32, 2, rate};
+    sound_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &ours, feed, engine_.get());
+    if (!sound_) deaf = SDL_GetError();
+    silent_ = true;                              // it opens paused
+
+    main_.canvas = std::make_unique<Canvas>("kWomo", wide_, folded_ ? static_cast<int>(headHeight(stepWanted(static_cast<float>(wide_)))) : tall_);
+    if (!main_.canvas->ok()) { why = SDL_GetError(); return false; }
+    SDL_SetWindowMinimumSize(main_.canvas->window(), main_.canvas->toWindow(kLeast), main_.canvas->toWindow(headHeight(0)));
+
+    remember_ = files.empty();
+    if (!files.empty()) {
+        selected_ = 0;
+        for (const auto& f : files) if (!list_.add(f)) say("Can't find " + f);
+        listChanged();
+        if (!list_.empty()) playAt(0);
+    } else {                                     // opened by itself: put back the last list, ready but quiet
+        const int at = selected_;
+        std::error_code ec;
+        const std::string last = home() + "last.m3u8";
+        if (fs::exists(fs::u8path(last), ec)) list_.add(last);
+        selected_ = at;
+        listChanged();
+    }
+    if (!deaf.empty()) say("No sound: " + deaf);
+    draw();
+    SDL_ShowWindow(main_.canvas->window());
+    return true;
+}
+
+void App::run() {
+    Uint64 fitAt = 0;
+    while (!quit_) {
+        const Uint64 t = SDL_GetTicks();
+        // Wake only when something will look different. Paused, kWomo sleeps until you touch it.
+        int wait = -1;
+        const bool seen = !(SDL_GetWindowFlags(main_.canvas->window()) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED | SDL_WINDOW_HIDDEN));
+        const bool meters = stepFor(main_.canvas->width(), main_.canvas->height()) == 3;
+        const bool falling = now_.peak[0] > 0.01f || now_.peak[1] > 0.01f;
+        if (now_.state == Now::Playing) wait = seen ? (meters ? 33 : 200) : 1000;
+        else if (meters && seen && falling && !silent_) wait = 33;
+        else if (!silent_) wait = 200;
+        if (noteUntil_) wait = std::min<int>(wait < 0 ? 5000 : wait, static_cast<int>(noteUntil_ > t ? noteUntil_ - t + 1 : 1));
+        if (fitAt) wait = std::min<int>(wait < 0 ? 200 : wait, 100);
+
+        SDL_Event e;
+        if (SDL_WaitEventTimeout(&e, wait)) {
+            do {
+                if (e.type == SDL_EVENT_WINDOW_RESIZED && e.window.windowID == main_.canvas->id()) fitAt = SDL_GetTicks() + 250;
+                handle(e);
+            } while (!quit_ && SDL_PollEvent(&e));
+        }
+        if (quit_) break;
+        const Uint64 after = SDL_GetTicks();
+        if (fitAt && after >= fitAt) { fitAt = 0; fit(); }
+        if (noteUntil_ && after >= noteUntil_) { noteUntil_ = 0; note_.clear(); dirty_ = true; }
+
+        const Now was = now_;
+        now_ = engine_->now();
+        if (now_.id != was.id || now_.state != was.state) {
+            current_ = now_.id ? list_.find(now_.id) : -1;
+            if (current_ >= 0 && now_.id != was.id) reveal_ = true;
+            SDL_SetWindowTitle(main_.canvas->window(), current_ >= 0 ? (list_.at(current_).title + " - kWomo").c_str() : "kWomo");
+            dirty_ = true;
+        }
+        if (now_.state == Now::Playing) quietSince_ = 0;
+        else if (!silent_) {                     // let the sound card rest once the last of it has faded
+            if (!quietSince_) quietSince_ = after;
+            else if (after - quietSince_ > 400) { SDL_PauseAudioStreamDevice(sound_); silent_ = true; }
+        }
+        if (dirty_ || (seen && (now_.state == Now::Playing || falling))) draw();
+    }
+}
+
+// ---------------------------------------------------------------- drawing
+
+void App::draw() {
+    dirty_ = false;
+    drawMain();
+    if (popped_.canvas) {
+        Canvas& c = *popped_.canvas;
+        popped_.hot.clear();
+        c.begin(look_.back);
+        drawList(popped_, {kPad, kPad, c.width() - 2 * kPad, c.height() - 2 * kPad});
+        c.end();
+    }
+    reveal_ = false;
+}
+
+void App::drawMain() {
+    Canvas& c = *main_.canvas;
+    View& v = main_;
+    v.hot.clear();
+    c.begin(look_.back);
+    const float w = c.width() - 2 * kPad;
+    const int detail = stepFor(c.width(), c.height());
+    float y = kPad;
+    const bool alone = folded_ || popped_.canvas;
+    // Folded, any spare height goes to the display.
+    const float display = alone ? std::max(kSteps[detail].height, c.height() - headHeight(detail) + kSteps[detail].height) : kSteps[detail].height;
+    drawDisplay(c, {kPad, y, w, display});
+    y += display + kGap;
+
+    const double at = seekTo_ >= 0 ? static_cast<double>(seekTo_) * now_.length : now_.seconds;
+    slider(v, Seek, {kPad, y, w, kSeek}, now_.length > 0 ? static_cast<float>(at / now_.length) : 0, [this](float f) { if (now_.length > 0) seekTo_ = f; });
+    y += kSeek + kGap;
+
+    float x = kPad;
+    const float bw = w < 200 ? (w - 4 * 3) / 4 : 40;
+    iconButton(v, Prev, {x, y, bw, kButton}, Icon::Previous, [this] { step(-1); });
+    x += bw + 4;
+    iconButton(v, PlayPause, {x, y, bw, kButton}, now_.state == Now::Playing ? Icon::Pause : Icon::Play, [this] { playPause(); }, true);
+    x += bw + 4;
+    iconButton(v, Next, {x, y, bw, kButton}, Icon::Next, [this] { step(1); });
+    x += bw + 4;
+    const float foldX = kPad + w - bw;
+    if (!popped_.canvas) iconButton(v, FoldIt, {foldX, y, bw, kButton}, folded_ ? Icon::Unfold : Icon::Fold, [this] { fold(!folded_); });
+    const float end = popped_.canvas ? kPad + w : foldX - 10;
+    if (end - x > 90) {
+        x += 8;
+        if (end - x > 180) { c.text("Volume", {x, y, 52, kButton}, 13, look_.soft); x += 58; }
+        slider(v, Volume, {x, y, std::min(end - x, 180.0f), kButton}, volume_, [this](float f) { setVolume(f); });
+    }
+    y += kButton + kGap;
+
+    if (!alone && c.height() - y > 60) drawList(v, {kPad, y, w, c.height() - y - kPad});
+    c.end();
+}
+
+void App::drawDisplay(Canvas& c, Box b) {
+    c.fill(b, look_.glass);
+    c.frame(b, look_.line);
+    const int step = stepFor(c.width(), c.height());
+    const Box in{b.x + 10, b.y + 7, b.w - 20, b.h - 14};
+    const bool some = now_.id != 0 && current_ >= 0;
+    const bool hidden = folded_ || popped_.canvas;
+    const std::string title = hidden && !note_.empty() ? note_ : some ? list_.at(current_).title : list_.empty() ? "Drop some music here" : "kWomo";
+    const float big = step == 3 ? 24 : 17, top = step == 3 ? 30 : 22;
+    const std::string time = some ? clock(seekTo_ >= 0 ? static_cast<double>(seekTo_) * now_.length : now_.seconds) : "";
+    const float tw = time.empty() ? 0 : c.textWidth(time, big, Face::Mono);
+    const float mid = step == 0 ? (in.h - top) / 2 : 0;
+    c.text(title, {in.x, in.y + mid, in.w - tw - (tw > 0 ? 10 : 0), top}, step == 3 ? 19 : 15, look_.lit);
+    c.text(time, {in.x, in.y + mid, in.w, top}, big, look_.lit, Face::Mono, Canvas::Right);
+    if (step == 0) return;
+
+    float y = in.y + top + 2, x = in.x;
+    const auto word = [&](const std::string& s, SDL_Color col, float size = 13) {
+        c.text(s, {x, y, in.x + in.w - x, 18}, size, col, Face::Mono);
+        x += c.textWidth(s, size, Face::Mono) + 14;
+    };
+    word(now_.state == Now::Playing ? "Play" : now_.state == Now::Paused ? "Pause" : "Stop", look_.warm);
+    if (some) {
+        if (now_.format.rate) word(now_.format.name, look_.lit);
+        word(std::to_string(current_ + 1) + "/" + std::to_string(list_.size()), look_.lit);
+        if (now_.length > 0) c.text(clock(now_.length), {in.x, y, in.w, 18}, 13, look_.lit, Face::Mono, Canvas::Right);
+    }
+    if (step == 1) return;
+
+    const Format& f = now_.format;
+    y += 20;
+    x = in.x;
+    if (some && f.rate) {
+        char k[32];
+        std::snprintf(k, sizeof k, "%-4d kbps", now_.kbps);     // fixed width, so it doesn't jitter
+        word(now_.kbps ? k : "-    kbps", look_.lit);
+        word(kilohertz(f.rate), look_.lit);
+        if (f.bits) word(std::to_string(f.bits) + " bit", look_.lit);
+    }
+    // Unlit labels stay faintly visible, like the real thing.
+    const bool known = some && f.rate;
+    word("Mono", known && f.channels == 1 ? look_.lit : look_.unlit);
+    word(f.channels > 2 && known ? "Surround" : "Stereo", known && f.channels > 1 ? look_.lit : look_.unlit);
+    if (step == 2) return;
+
+    y += 24;
+    const int lights = 32;
+    for (int ch = 0; ch < 2; ++ch, y += 14) {
+        c.text(ch ? "R" : "L", {in.x, y, 14, 10}, 12, look_.lit, Face::Mono);
+        const float db = 20 * std::log10(std::max(1e-5f, now_.peak[static_cast<size_t>(ch)]));
+        const int on = static_cast<int>(std::lround(std::clamp((db + 48) / 48, 0.0f, 1.0f) * lights));
+        const float w = (in.w - 18) / lights;
+        for (int i = 0; i < lights; ++i)
+            c.fill({in.x + 18 + static_cast<float>(i) * w, y + 1, w - 2, 8}, i >= on ? look_.dark : i >= lights - 4 ? look_.warm : look_.lit);
+    }
+    y += 2;
+    x = in.x;
+    for (const char* kind : {"MP3", "FLAC", "WAV"}) word(kind, known && f.name == kind ? look_.lit : look_.unlit, 12);
+}
+
+void App::drawList(View& v, Box b) {
+    Canvas& c = *v.canvas;
+    const Box rows{b.x, b.y, b.w, b.h - kFoot - kGap};
+    v.list = rows;
+    c.fill(rows, look_.panel);
+    const Box in{rows.x + 1, rows.y + 1, rows.w - 2, rows.h - 2};
+    const float all = static_cast<float>(list_.size()) * kRow;
+    const bool bar = all > in.h;
+    if (reveal_ && current_ >= 0) {
+        const float t = static_cast<float>(current_) * kRow;
+        if (t < scroll_ || t + kRow > scroll_ + in.h) scroll_ = t - (in.h - kRow) / 2;
+    }
+    scroll_ = std::clamp(scroll_, 0.0f, std::max(0.0f, all - in.h));
+    c.clip(in);
+    if (list_.empty()) c.text("Drop files or folders here, or press Add", in, 14, look_.soft, Face::Sans, Canvas::Centre);
+    for (int i = static_cast<int>(scroll_ / kRow); i < list_.size(); ++i) {
+        const Box r{in.x, in.y + static_cast<float>(i) * kRow - scroll_, in.w - (bar ? 8 : 0), kRow};
+        if (r.y > in.y + in.h) break;
+        const Track& t = list_.at(i);
+        const bool on = i == current_;
+        if (on) c.fill(r, look_.accent);
+        if (i == selected_) c.frame(r, on ? look_.text : look_.accent, 1);
+        const SDL_Color ink = on ? look_.onAccent : t.trouble.empty() ? look_.text : look_.soft;
+        const std::string len = !t.trouble.empty() ? "won't play" : t.seconds > 0 ? clock(t.seconds) : "";
+        const float lw = len.empty() ? 0 : c.textWidth(len, 13, Face::Sans) + 12;
+        c.text(std::to_string(i + 1) + ". " + t.title, {r.x + 8, r.y, r.w - 16 - lw, r.h}, 14, ink);
+        c.text(len, {r.x, r.y, r.w - 8, r.h}, 13, ink, Face::Sans, Canvas::Right);
+        Hot h{Hot::Row, r, List, {}, {}, i};
+        // Rows half out of sight only answer where they can be seen.
+        h.box.y = std::max(r.y, in.y);
+        h.box.h = std::min(r.y + r.h, in.y + in.h) - h.box.y;
+        v.hot.push_back(h);
+    }
+    c.unclip();
+    if (bar) {
+        const float size = std::max(24.0f, in.h * in.h / all), at = scroll_ / (all - in.h) * (in.h - size);
+        c.fill({in.x + in.w - 6, in.y + at, 5, size}, look_.line);
+    }
+    c.frame(rows, v.focus == List ? look_.text : look_.line);
+
+    const float y = b.y + b.h - kFoot;
+    float x = b.x, right = b.x + b.w;
+    const bool tight = b.w < 330;
+    button(v, Add, {x, y, 50, kFoot}, "Add", [this] { askOpen(); });
+    x += 54;
+    if (!tight) { button(v, Save, {x, y, 54, kFoot}, "Save", [this] { askSave(); }); x += 58; }
+    const float pw = popped_.canvas ? 76 : 70;
+    button(v, Pop, {right - pw, y, pw, kFoot}, popped_.canvas ? "Put back" : "Pop out", [this] { popOut(!popped_.canvas); });
+    right -= pw + 8;
+    std::string foot = note_;
+    if (foot.empty() && !list_.empty()) {
+        foot = std::to_string(list_.size()) + (list_.size() == 1 ? " track" : " tracks");
+        if (list_.seconds() > 0) foot += ", " + clock(list_.seconds());
+    }
+    c.text(foot, {x + 4, y, right - x - 4, kFoot}, 13, look_.soft, Face::Sans, Canvas::Centre);
+}
+
+void App::button(View& v, Name n, Box b, const std::string& label, std::function<void()> press, bool strong) {
+    Canvas& c = *v.canvas;
+    const bool down = held_ == n && heldIn_ == &v, over = b.has(v.mx, v.my);
+    c.fill(b, strong ? look_.accent : down ? look_.line : look_.panel);
+    c.frame(b, v.focus == n ? look_.text : over ? look_.accent : look_.line, v.focus == n ? 2 : 1);
+    if (!label.empty()) c.text(label, b, 13, strong ? look_.onAccent : look_.text, Face::Sans, Canvas::Centre);
+    v.hot.push_back({Hot::Button, b, n, std::move(press), {}, -1});
+}
+
+void App::iconButton(View& v, Name n, Box b, Icon i, std::function<void()> press, bool strong) {
+    button(v, n, b, "", std::move(press), strong);
+    v.canvas->icon(i, b, strong ? look_.onAccent : look_.text);
+}
+
+void App::slider(View& v, Name n, Box b, float at, std::function<void(float)> slide) {
+    Canvas& c = *v.canvas;
+    at = std::clamp(at, 0.0f, 1.0f);
+    const float y = b.y + b.h / 2, knob = b.x + 5 + at * (b.w - 10);
+    c.fill({b.x, y - 2, b.w, 4}, look_.line);
+    c.fill({b.x, y - 2, knob - b.x, 4}, look_.accent);
+    c.fill({knob - 5, y - 7, 10, 14}, look_.text);
+    if (v.focus == n) c.frame({b.x - 2, y - 9, b.w + 4, 18}, look_.text);
+    v.hot.push_back({Hot::Slider, b, n, {}, std::move(slide), -1});
+}
+
+// ---------------------------------------------------------------- input
+
+App::View* App::viewOf(SDL_WindowID id) {
+    if (main_.canvas && id == main_.canvas->id()) return &main_;
+    if (popped_.canvas && id == popped_.canvas->id()) return &popped_;
+    return nullptr;
+}
+
+void App::handle(const SDL_Event& e) {
+    if (e.type == events_) {
+        const std::unique_ptr<Tell> t(static_cast<Tell*>(e.user.data1));
+        const int i = list_.find(t->id);
+        switch (e.user.code) {
+        case Length: if (i >= 0) { list_.at(i).seconds = t->seconds; list_.at(i).trouble.clear(); } break;
+        case Trouble:
+            if (i >= 0) { list_.at(i).trouble = t->text; say("Skipped " + list_.at(i).title + ": " + t->text); }
+            break;
+        case End: break;
+        case Measured: measure(); break;                // in case the list grew meanwhile
+        case Opened: addFiles(t->files); break;
+        case SaveAs: saveTo(t->text); break;
+        }
+        dirty_ = true;
+        return;
+    }
+    switch (e.type) {
+    case SDL_EVENT_QUIT: quit_ = true; break;
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        if (popped_.canvas && e.window.windowID == popped_.canvas->id()) popOut(false);
+        else quit_ = true;
+        break;
+    case SDL_EVENT_KEY_DOWN: if (View* v = viewOf(e.key.windowID)) key(*v, e.key); break;
+    case SDL_EVENT_MOUSE_MOTION: if (View* v = viewOf(e.motion.windowID)) mouse(*v, e); break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP: if (View* v = viewOf(e.button.windowID)) mouse(*v, e); break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        if (View* v = viewOf(e.wheel.windowID)) {
+            if (v->list.h > 0 && v->list.has(v->mx, v->my)) scroll_ -= e.wheel.y * kRow * 3;
+            else setVolume(volume_ + e.wheel.y * 0.04f);
+            dirty_ = true;
+        }
+        break;
+    case SDL_EVENT_DROP_FILE: addFiles({e.drop.data}); break;
+    default:
+        if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) {
+            if (e.type == SDL_EVENT_WINDOW_MOUSE_LEAVE) if (View* v = viewOf(e.window.windowID)) v->mx = v->my = -1;
+            dirty_ = true;
+        }
+    }
+}
+
+void App::mouse(View& v, const SDL_Event& e) {
+    const bool move = e.type == SDL_EVENT_MOUSE_MOTION;
+    v.mx = v.canvas->fromWindow(move ? e.motion.x : e.button.x);
+    v.my = v.canvas->fromWindow(move ? e.motion.y : e.button.y);
+    dirty_ = true;
+    const auto slideTo = [&](const Hot& h) { h.slide(std::clamp((v.mx - h.box.x - 5) / (h.box.w - 10), 0.0f, 1.0f)); };
+
+    if (move) {
+        if (!held_ || heldIn_ != &v) return;
+        if (dragRow_ >= 0) {
+            for (const Hot& h : v.hot)
+                if (h.kind == Hot::Row && h.row != dragRow_ && h.box.has(v.mx, v.my)) {
+                    list_.move(dragRow_, h.row);
+                    selected_ = dragRow_ = h.row;
+                    clickRow_ = -1;
+                    listChanged();
+                    break;
+                }
+            return;
+        }
+        for (const Hot& h : v.hot) if (h.name == held_ && h.kind == Hot::Slider) { slideTo(h); break; }
+        return;
+    }
+    if (e.button.button != SDL_BUTTON_LEFT) return;
+
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        v.focus = None;
+        for (const Hot& h : v.hot) {
+            if (!h.box.has(v.mx, v.my)) continue;
+            held_ = h.name;
+            heldIn_ = &v;
+            if (h.kind == Hot::Slider) slideTo(h);
+            if (h.kind == Hot::Row) {
+                select(h.row);
+                const Uint64 t = SDL_GetTicks();
+                if (clickRow_ == h.row && t - clickAt_ < 450) { clickRow_ = -1; playAt(h.row); }
+                else { clickRow_ = h.row; clickAt_ = t; dragRow_ = h.row; }
+            }
+            break;
+        }
+        return;
+    }
+    const int was = held_;
+    const bool here = heldIn_ == &v;
+    held_ = None;
+    heldIn_ = nullptr;
+    dragRow_ = -1;
+    if (was == Seek && seekTo_ >= 0) { engine_->seek(static_cast<double>(seekTo_) * now_.length); seekTo_ = -1; }
+    if (!was || !here) return;
+    for (const Hot& h : v.hot)
+        if (h.name == was && h.kind == Hot::Button && h.box.has(v.mx, v.my)) { const auto press = h.press; press(); return; }   // may close this window
+}
+
+void App::key(View& v, const SDL_KeyboardEvent& k) {
+    const bool ctrl = k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI), alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
+    dirty_ = true;
+    const Hot* on = nullptr;
+    for (const Hot& h : v.hot) if (v.focus && h.name == v.focus) { on = &h; break; }
+    const float nudge = k.key == SDLK_LEFT ? -1.0f : 1.0f;
+
+    switch (k.key) {
+    case SDLK_TAB: {
+        std::vector<int> names;
+        for (const Hot& h : v.hot) if (std::find(names.begin(), names.end(), h.name) == names.end()) names.push_back(h.name);
+        if (names.empty()) return;
+        const auto at = std::find(names.begin(), names.end(), v.focus);
+        const size_t n = names.size();
+        const size_t i = at == names.end() ? (shift ? n - 1 : 0) : (static_cast<size_t>(at - names.begin()) + (shift ? n - 1 : 1)) % n;
+        v.focus = names[i];
+        return;
+    }
+    case SDLK_SPACE:
+        if (on && on->kind == Hot::Button) { const auto press = on->press; if (!k.repeat) press(); }
+        else if (!k.repeat) playPause();
+        return;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+        if (on && on->kind == Hot::Button) { const auto press = on->press; if (!k.repeat) press(); }
+        else playAt(selected_);
+        return;
+    case SDLK_ESCAPE: v.focus = None; return;
+    case SDLK_LEFT:
+    case SDLK_RIGHT:
+        if (ctrl) step(static_cast<int>(nudge));
+        else if (v.focus == Volume) setVolume(volume_ + nudge * 0.05f);
+        else if (now_.id) engine_->seek(std::max(0.0, now_.seconds + static_cast<double>(nudge) * (shift ? 30 : 5)));
+        return;
+    case SDLK_UP: alt ? moveSelected(-1) : select(selected_ - 1); reveal_ = false; return;
+    case SDLK_DOWN: alt ? moveSelected(1) : select(selected_ + 1); reveal_ = false; return;
+    case SDLK_PAGEUP: select(selected_ - 10); return;
+    case SDLK_PAGEDOWN: select(selected_ + 10); return;
+    case SDLK_HOME: select(0); return;
+    case SDLK_END: select(list_.size() - 1); return;
+    case SDLK_DELETE: removeSelected(); return;
+    case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS: setVolume(volume_ + 0.05f); return;
+    case SDLK_MINUS: case SDLK_KP_MINUS: setVolume(volume_ - 0.05f); return;
+    case SDLK_MEDIA_PLAY_PAUSE: case SDLK_MEDIA_PLAY: case SDLK_MEDIA_PAUSE: playPause(); return;
+    case SDLK_MEDIA_NEXT_TRACK: step(1); return;
+    case SDLK_MEDIA_PREVIOUS_TRACK: step(-1); return;
+    case SDLK_O: if (ctrl) askOpen(); return;
+    case SDLK_S: if (ctrl) askSave(); return;
+    case SDLK_Q: if (ctrl) quit_ = true; return;
+    case SDLK_F: if (!ctrl && !popped_.canvas) fold(!folded_); return;
+    default: return;
+    }
+}
+
+// ---------------------------------------------------------------- doing things
+
+void App::listChanged() {
+    std::vector<Item> q;
+    for (const Track& t : list_.tracks()) q.push_back({t.id, t.path});
+    engine_->setQueue(std::move(q));
+    current_ = now_.id ? list_.find(now_.id) : -1;
+    selected_ = std::clamp(selected_, 0, std::max(0, list_.size() - 1));
+    dirty_ = true;
+    measure();
+}
+
+void App::measure() {
+    if (measuring_) return;
+    std::vector<Item> todo;
+    for (const Track& t : list_.tracks()) if (t.seconds <= 0 && t.trouble.empty() && t.id > measured_) todo.push_back({t.id, t.path});
+    if (todo.empty()) return;
+    for (const Item& i : todo) measured_ = std::max(measured_, i.id);
+    if (measurer_.joinable()) measurer_.join();
+    measuring_ = true;
+    measurer_ = std::thread([this, todo = std::move(todo)] {
+        const auto tell = [this](Told what, unsigned id, double s) {
+            SDL_Event e{};
+            e.type = events_;
+            e.user.code = what;
+            auto* t = new Tell;
+            t->id = id;
+            t->seconds = s;
+            e.user.data1 = t;
+            if (!SDL_PushEvent(&e)) delete t;
+        };
+        for (const Item& i : todo) {
+            if (enough_) return;
+            std::string why;
+            const auto d = openDecoder(i.path, why);
+            if (d && d->format().frames) tell(Length, i.id, static_cast<double>(d->format().frames) / d->format().rate);
+        }
+        measuring_ = false;
+        tell(Measured, 0, 0);
+    });
+}
+
+void App::addFiles(const std::vector<std::string>& paths) {
+    int n = 0;
+    for (const auto& p : paths) n += list_.add(p);
+    listChanged();
+    say(n ? "Added " + std::to_string(n) + (n == 1 ? " track" : " tracks") : "Nothing there kWomo can play");
+}
+
+void App::playAt(int i) {
+    if (i < 0 || i >= list_.size()) return;
+    if (!sound_) { say("There's no sound device to play on"); return; }
+    seekTo_ = -1;
+    list_.at(i).trouble.clear();
+    engine_->play(list_.at(i).id);
+    if (silent_) { SDL_ResumeAudioStreamDevice(sound_); silent_ = false; }
+    quietSince_ = 0;
+    selected_ = i;
+    dirty_ = true;
+}
+
+void App::playPause() {
+    if (now_.state == Now::Stopped) { playAt(selected_); return; }
+    const bool on = now_.state == Now::Paused;
+    engine_->pause(!on);
+    if (on && silent_) { SDL_ResumeAudioStreamDevice(sound_); silent_ = false; }
+}
+
+void App::step(int by) {
+    if (current_ < 0) { select(selected_ + by); return; }
+    if (by < 0 && (now_.seconds > 3 || current_ == 0)) { engine_->seek(0); return; }
+    if (current_ + by >= list_.size()) return;
+    const bool paused = now_.state == Now::Paused;
+    playAt(current_ + by);
+    if (paused) engine_->pause(true);
+}
+
+void App::select(int i) {
+    selected_ = std::clamp(i, 0, std::max(0, list_.size() - 1));
+    const View& v = popped_.canvas ? popped_ : main_;
+    const float t = static_cast<float>(selected_) * kRow, h = v.list.h - 2;
+    if (t < scroll_) scroll_ = t;
+    else if (h > 0 && t + kRow > scroll_ + h) scroll_ = t + kRow - h;
+    if (!list_.empty() && !list_.at(selected_).trouble.empty()) say("Won't play: " + list_.at(selected_).trouble);
+}
+
+void App::removeSelected() {
+    if (list_.empty()) return;
+    const bool playing = selected_ == current_ && now_.state == Now::Playing, was = selected_ == current_;
+    const int i = selected_;
+    list_.remove(i);
+    if (was) { engine_->stop(); now_ = {}; }
+    listChanged();
+    if (playing && i < list_.size()) playAt(i);
+}
+
+void App::moveSelected(int by) {
+    const int to = selected_ + by;
+    if (to < 0 || to >= list_.size()) return;
+    list_.move(selected_, to);
+    listChanged();
+    select(to);
+}
+
+void App::setVolume(float v) {
+    volume_ = std::clamp(v, 0.0f, 1.0f);
+    engine_->setVolume(volume_);
+    dirty_ = true;
+}
+
+void App::say(const std::string& s) {
+    note_ = s;
+    noteUntil_ = SDL_GetTicks() + 5000;
+    dirty_ = true;
+}
+
+// Folded or popped out, the window is exactly as tall as what's left in it.
+void App::fit() {
+    Canvas& c = *main_.canvas;
+    if ((!folded_ && !popped_.canvas) || (SDL_GetWindowFlags(c.window()) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN))) return;
+    int w = 0, h = 0;
+    SDL_GetWindowSize(c.window(), &w, &h);
+    const int want = c.toWindow(headHeight(stepWanted(c.width())));
+    if (std::abs(h - want) > 2) SDL_SetWindowSize(c.window(), w, want);
+}
+
+void App::fold(bool on) {
+    Canvas& c = *main_.canvas;
+    int w = 0, h = 0;
+    SDL_GetWindowSize(c.window(), &w, &h);
+    if (on && !folded_ && !popped_.canvas) tall_ = static_cast<int>(c.height());
+    folded_ = on;
+    if (on) fit();
+    else SDL_SetWindowSize(c.window(), w, c.toWindow(std::max(static_cast<float>(tall_), headHeight(stepWanted(c.width())) + 140)));
+    dirty_ = true;
+}
+
+void App::popOut(bool on) {
+    if (on == static_cast<bool>(popped_.canvas)) return;
+    held_ = None;
+    heldIn_ = nullptr;
+    if (on) {
+        if (!folded_) tall_ = static_cast<int>(main_.canvas->height());
+        auto c = std::make_unique<Canvas>("Playlist - kWomo", std::max(340, static_cast<int>(main_.canvas->width())), 360);
+        if (!c->ok()) { say("Can't open another window"); return; }
+        SDL_SetWindowMinimumSize(c->window(), c->toWindow(kLeast), c->toWindow(140));
+        popped_.canvas = std::move(c);
+        main_.list = {};
+        SDL_ShowWindow(popped_.canvas->window());
+        fit();
+    } else {
+        popped_.canvas.reset();
+        popped_.hot.clear();
+        popped_.list = {};
+        fold(false);
+    }
+    dirty_ = true;
+}
+
+void App::askOpen() {
+    SDL_ShowOpenFileDialog([](void* user, const char* const* files, int) {
+        if (!files || !*files) return;           // cancelled
+        auto* t = new Tell;
+        for (; *files; ++files) t->files.push_back(*files);
+        SDL_Event e{};
+        e.type = static_cast<App*>(user)->events_;
+        e.user.code = Opened;
+        e.user.data1 = t;
+        if (!SDL_PushEvent(&e)) delete t;
+    }, this, main_.canvas->window(), kOpenKinds, 2, nullptr, true);
+}
+
+void App::askSave() {
+    if (list_.empty()) { say("There's nothing to save yet"); return; }
+    SDL_ShowSaveFileDialog([](void* user, const char* const* files, int) {
+        if (!files || !*files) return;
+        auto* t = new Tell;
+        t->text = *files;
+        SDL_Event e{};
+        e.type = static_cast<App*>(user)->events_;
+        e.user.code = SaveAs;
+        e.user.data1 = t;
+        if (!SDL_PushEvent(&e)) delete t;
+    }, this, main_.canvas->window(), kSaveKinds, 1, nullptr);
+}
+
+void App::saveTo(const std::string& path) {
+    fs::path p = fs::u8path(path);
+    if (!p.has_extension()) p += ".m3u8";
+    say(list_.save(p.u8string()) ? "Saved " + p.filename().u8string() : "Couldn't save " + p.filename().u8string());
+}
+
+// ---------------------------------------------------------------- remembering
+
+void App::loadSettings() {
+    wide_ = 420;
+    tall_ = 420;
+    const std::string dir = home();
+    if (dir.empty()) return;
+    std::ifstream in(fs::u8path(dir + "settings"));
+    std::string line;
+    while (std::getline(in, line)) {
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string k = line.substr(0, eq);
+        const double v = std::atof(line.c_str() + eq + 1);
+        if (k == "volume") volume_ = static_cast<float>(std::clamp(v, 0.0, 1.0));
+        if (k == "width") wide_ = static_cast<int>(std::clamp(v, static_cast<double>(kLeast), 4000.0));
+        if (k == "height") tall_ = static_cast<int>(std::clamp(v, 120.0, 4000.0));
+        if (k == "folded") folded_ = v != 0;
+        if (k == "track") selected_ = static_cast<int>(v);
+    }
+}
+
+void App::saveSettings() {
+    const std::string dir = home();
+    if (dir.empty()) return;
+    const bool alone = folded_ || popped_.canvas;
+    std::ofstream out(fs::u8path(dir + "settings"));
+    out << "volume=" << volume_ << "\nwidth=" << static_cast<int>(main_.canvas ? main_.canvas->width() : 420)
+        << "\nheight=" << (alone || !main_.canvas ? tall_ : static_cast<int>(main_.canvas->height())) << "\nfolded=" << (folded_ ? 1 : 0)
+        << "\ntrack=" << (current_ >= 0 ? current_ : selected_) << '\n';
+    if (remember_) list_.save(dir + "last.m3u8");
+}
+
+} // namespace kwomo

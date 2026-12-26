@@ -1,0 +1,205 @@
+#include "Canvas.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+#include "stb_truetype.h"
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
+extern const unsigned char kSans[], kMono[];
+
+namespace kwomo {
+namespace {
+
+// Next character, moving `i` past it. Anything that isn't UTF-8 becomes a question mark.
+int nextCode(const std::string& s, size_t& i) {
+    const auto b = [&](size_t k) { return k < s.size() ? static_cast<unsigned char>(s[k]) : 0u; };
+    const unsigned c = b(i++);
+    if (c < 0x80) return static_cast<int>(c);
+    const int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+    if (!more) return '?';
+    int v = static_cast<int>(c & (0x3Fu >> more));
+    for (int k = 0; k < more; ++k) {
+        if ((b(i) & 0xC0) != 0x80) return '?';
+        v = v << 6 | static_cast<int>(b(i++) & 0x3F);
+    }
+    return v;
+}
+
+} // namespace
+
+Canvas::Canvas(const char* title, int w, int h) {
+    float s = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+    if (s <= 0) s = 1;
+#ifdef __APPLE__
+    s = 1;
+#endif
+    window_ = SDL_CreateWindow(title, static_cast<int>(static_cast<float>(w) * s), static_cast<int>(static_cast<float>(h) * s),
+                               SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
+    if (!window_) return;
+    renderer_ = SDL_CreateRenderer(window_, nullptr);
+    if (!renderer_) return;
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    const unsigned char* data[] = {kSans, kMono};
+    for (int i = 0; i < 2; ++i) {
+        fonts_[i] = std::make_unique<stbtt_fontinfo>();
+        stbtt_InitFont(fonts_[i].get(), data[i], 0);
+    }
+}
+
+Canvas::~Canvas() {
+    for (auto& g : glyphs_) SDL_DestroyTexture(g.second.texture);
+    SDL_DestroyRenderer(renderer_);
+    SDL_DestroyWindow(window_);
+}
+
+float Canvas::fromWindow(float v) const { return v * SDL_GetWindowPixelDensity(window_) / scale_; }
+
+int Canvas::toWindow(float points) const {
+    const float density = SDL_GetWindowPixelDensity(window_), s = SDL_GetWindowDisplayScale(window_);
+    return static_cast<int>(std::ceil(points * (s > 0 ? s : 1) / (density > 0 ? density : 1)));
+}
+
+void Canvas::begin(SDL_Color bg) {
+    int w = 0, h = 0;
+    SDL_GetRenderOutputSize(renderer_, &w, &h);
+    scale_ = SDL_GetWindowDisplayScale(window_);
+    if (scale_ <= 0) scale_ = 1;
+    width_ = static_cast<float>(w) / scale_;
+    height_ = static_cast<float>(h) / scale_;
+    if (glyphs_.size() > 3000) {                 // moved between screens a lot, or a very well-travelled playlist
+        for (auto& g : glyphs_) SDL_DestroyTexture(g.second.texture);
+        glyphs_.clear();
+    }
+    SDL_SetRenderDrawColor(renderer_, bg.r, bg.g, bg.b, 255);
+    SDL_RenderClear(renderer_);
+}
+
+SDL_FRect Canvas::px(Box b) const {
+    const float x = std::round(b.x * scale_), y = std::round(b.y * scale_);
+    return {x, y, std::round((b.x + b.w) * scale_) - x, std::round((b.y + b.h) * scale_) - y};
+}
+
+void Canvas::fill(Box b, SDL_Color c) {
+    const SDL_FRect r = px(b);
+    SDL_SetRenderDrawColor(renderer_, c.r, c.g, c.b, c.a);
+    SDL_RenderFillRect(renderer_, &r);
+}
+
+void Canvas::frame(Box b, SDL_Color c, float t) {
+    fill({b.x, b.y, b.w, t}, c);
+    fill({b.x, b.y + b.h - t, b.w, t}, c);
+    fill({b.x, b.y + t, t, b.h - 2 * t}, c);
+    fill({b.x + b.w - t, b.y + t, t, b.h - 2 * t}, c);
+}
+
+void Canvas::clip(Box b) {
+    const SDL_FRect f = px(b);
+    const SDL_Rect r{static_cast<int>(f.x), static_cast<int>(f.y), static_cast<int>(f.w), static_cast<int>(f.h)};
+    SDL_SetRenderClipRect(renderer_, &r);
+}
+
+void Canvas::icon(Icon i, Box b, SDL_Color c) {
+    const float s = std::min(b.w, b.h) * 0.38f, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    const SDL_FColor fc{static_cast<float>(c.r) / 255, static_cast<float>(c.g) / 255, static_cast<float>(c.b) / 255, 1};
+    const auto tri = [&](float x1, float y1, float x2, float y2, float x3, float y3) {
+        const SDL_Vertex v[3] = {{{x1 * scale_, y1 * scale_}, fc, {0, 0}}, {{x2 * scale_, y2 * scale_}, fc, {0, 0}}, {{x3 * scale_, y3 * scale_}, fc, {0, 0}}};
+        SDL_RenderGeometry(renderer_, nullptr, v, 3, nullptr, 0);
+    };
+    const float h = s / 2, bar = std::max(1.5f, s * 0.18f);
+    switch (i) {
+    case Icon::Play: tri(cx - h * 0.8f, cy - h, cx - h * 0.8f, cy + h, cx + h, cy); break;
+    case Icon::Pause:
+        fill({cx - h * 0.8f, cy - h, s * 0.28f, s}, c);
+        fill({cx + h * 0.8f - s * 0.28f, cy - h, s * 0.28f, s}, c);
+        break;
+    case Icon::Previous:
+        fill({cx - h, cy - h, bar, s}, c);
+        tri(cx + h, cy - h, cx + h, cy + h, cx - h + bar, cy);
+        break;
+    case Icon::Next:
+        fill({cx + h - bar, cy - h, bar, s}, c);
+        tri(cx - h, cy - h, cx - h, cy + h, cx + h - bar, cy);
+        break;
+    case Icon::Fold: tri(cx - h, cy + h * 0.5f, cx + h, cy + h * 0.5f, cx, cy - h * 0.5f); break;
+    case Icon::Unfold: tri(cx - h, cy - h * 0.5f, cx + h, cy - h * 0.5f, cx, cy + h * 0.5f); break;
+    }
+}
+
+const Canvas::Glyph& Canvas::glyph(Key k) {
+    const auto found = glyphs_.find(k);
+    if (found != glyphs_.end()) return found->second;
+    Glyph g;
+    const stbtt_fontinfo* font = fonts_[static_cast<int>(k.face)].get();
+    int w = 0, h = 0, dx = 0, dy = 0;
+    const float s = stbtt_ScaleForMappingEmToPixels(font, static_cast<float>(k.px));
+    unsigned char* bits = stbtt_GetCodepointBitmap(font, s, s, k.code, &w, &h, &dx, &dy);
+    if (bits) {
+        std::vector<unsigned char> rgba(static_cast<size_t>(w * h) * 4, 255);
+        for (int i = 0; i < w * h; ++i) rgba[static_cast<size_t>(i) * 4 + 3] = bits[i];
+        g.texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
+        if (g.texture) {
+            SDL_UpdateTexture(g.texture, nullptr, rgba.data(), w * 4);
+            SDL_SetTextureBlendMode(g.texture, SDL_BLENDMODE_BLEND);
+        }
+        stbtt_FreeBitmap(bits, nullptr);
+    }
+    g.w = static_cast<float>(w); g.h = static_cast<float>(h); g.dx = static_cast<float>(dx); g.dy = static_cast<float>(dy);
+    return glyphs_.emplace(k, g).first->second;
+}
+
+float Canvas::textWidth(const std::string& s, float size, Face f) const {
+    const stbtt_fontinfo* font = fonts_[static_cast<int>(f)].get();
+    const float k = stbtt_ScaleForMappingEmToPixels(font, size);
+    float w = 0;
+    for (size_t i = 0; i < s.size();) {
+        int advance = 0, bearing = 0;
+        stbtt_GetCodepointHMetrics(font, nextCode(s, i), &advance, &bearing);
+        w += static_cast<float>(advance) * k;
+    }
+    return w;
+}
+
+void Canvas::text(const std::string& full, Box b, float size, SDL_Color c, Face f, Align align) {
+    if (b.w <= 0) return;
+    std::string s = full;
+    float w = textWidth(s, size, f);
+    if (w > b.w + 0.5f) {
+        const std::string dots = "\xE2\x80\xA6";
+        while (!s.empty() && w > b.w) {
+            while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80) s.pop_back();
+            if (!s.empty()) s.pop_back();
+            while (!s.empty() && s.back() == ' ') s.pop_back();
+            w = textWidth(s + dots, size, f);
+        }
+        s += dots;
+    }
+    const stbtt_fontinfo* font = fonts_[static_cast<int>(f)].get();
+    const int whole = static_cast<int>(std::lround(size * scale_));
+    const float k = stbtt_ScaleForMappingEmToPixels(font, static_cast<float>(whole));
+    float x = (align == Left ? b.x : align == Right ? b.x + b.w - w : b.x + (b.w - w) / 2) * scale_;
+    const float base = std::round((b.y + b.h / 2 + size * 0.34f) * scale_);
+    for (size_t i = 0; i < s.size();) {
+        const int code = nextCode(s, i);
+        const Glyph& g = glyph({f, whole, code});
+        if (g.texture) {
+            SDL_SetTextureColorMod(g.texture, c.r, c.g, c.b);
+            const SDL_FRect to{std::round(x + g.dx), base + g.dy, g.w, g.h};
+            SDL_RenderTexture(renderer_, g.texture, nullptr, &to);
+        }
+        int advance = 0, bearing = 0;
+        stbtt_GetCodepointHMetrics(font, code, &advance, &bearing);
+        x += static_cast<float>(advance) * k;
+    }
+}
+
+} // namespace kwomo

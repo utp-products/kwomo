@@ -1,0 +1,270 @@
+#include "Engine.h"
+
+#include <SDL3/SDL_audio.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace kwomo {
+
+Engine::Engine(int rate, double ahead)
+    : rate_(rate), room_(static_cast<uint64_t>(rate * ahead)), ring_(room_ * 2), thread_([this] { run(); }) {}
+
+Engine::~Engine() {
+    { std::lock_guard<std::mutex> l(m_); quit_ = true; ++turn_; }
+    wake_.notify_all();
+    thread_.join();
+}
+
+unsigned Engine::after(unsigned id) const {
+    for (size_t i = 0; i < queue_.size(); ++i)
+        if (queue_[i].id == id) return i + 1 < queue_.size() ? queue_[i + 1].id : 0;
+    return 0;
+}
+
+double Engine::heardAt() const {
+    if (marks_.empty()) return 0;
+    return marks_.front().from + static_cast<double>(played_ - std::min(played_, marks_.front().at)) / rate_;
+}
+
+void Engine::restart(unsigned id, double from) {
+    ++turn_;
+    if (gain_ > 0 && held() > 0) {               // let what was playing fade out over 25 ms
+        const size_t n = static_cast<size_t>(std::min<uint64_t>(held(), static_cast<uint64_t>(rate_) / 40));
+        std::vector<float> t(n * 2);
+        for (size_t i = 0; i < n; ++i)
+            for (size_t c = 0; c < 2; ++c)
+                t[i * 2 + c] = ring_[((played_ + i) % room_) * 2 + c] * gain_ * (1 - static_cast<float>(i) / static_cast<float>(n));
+        tail_ = std::move(t);
+        tailAt_ = 0;
+        last_ = {};
+    }
+    written_ = played_;
+    marks_.clear();
+    rates_.clear();
+    want_ = id;
+    wantFrom_ = std::max(0.0, from);
+    reading_ = id;
+    active_ = id != 0;
+    ended_ = id == 0;
+    primed_ = false;
+    gain_ = 0;                                   // fade in, so a jump doesn't click
+    wake_.notify_all();
+}
+
+void Engine::setQueue(std::vector<Item> queue) {
+    std::lock_guard<std::mutex> l(m_);
+    queue_ = std::move(queue);
+    if (!active_ || marks_.empty()) return;
+    // The next track may already be read ahead. If it isn't next any more, drop it and read the right one.
+    bool stale = false;
+    size_t keep = 1;
+    for (; keep < marks_.size(); ++keep)
+        if (marks_[keep].id != after(marks_[keep - 1].id)) { stale = true; break; }
+    const unsigned heard = marks_[keep - 1].id;
+    const bool gone = std::none_of(queue_.begin(), queue_.end(), [&](const Item& i) { return i.id == heard; });
+    if (stale) {
+        written_ = marks_[keep].at;
+        marks_.resize(keep);
+        while (!rates_.empty() && rates_.back().at >= written_) rates_.pop_back();
+    } else if (!(ended_ && reading_ == heard && !gone)) {
+        return;
+    }
+    want_ = gone ? 0 : after(heard);
+    wantFrom_ = 0;
+    if (stale || want_) {
+        ++turn_;
+        ended_ = want_ == 0;
+        if (want_) reading_ = want_;
+        wake_.notify_all();
+    }
+}
+
+void Engine::play(unsigned id, double from) {
+    std::lock_guard<std::mutex> l(m_);
+    playing_ = true;
+    restart(id, from);
+}
+
+void Engine::pause(bool on) {
+    std::lock_guard<std::mutex> l(m_);
+    playing_ = !on;
+}
+
+void Engine::stop() {
+    std::lock_guard<std::mutex> l(m_);
+    playing_ = false;
+    restart(0, 0);
+}
+
+void Engine::seek(double seconds) {
+    std::lock_guard<std::mutex> l(m_);
+    if (!active_) return;
+    const unsigned id = marks_.empty() ? reading_ : marks_.front().id;
+    if (id) restart(id, seconds);
+}
+
+void Engine::setVolume(float v) {
+    std::lock_guard<std::mutex> l(m_);
+    v = std::clamp(v, 0.0f, 1.0f);
+    volume_ = v * v;
+}
+
+uint64_t Engine::gaps() { std::lock_guard<std::mutex> l(m_); return gaps_; }
+
+Now Engine::now() {
+    std::lock_guard<std::mutex> l(m_);
+    Now n;
+    if (!active_) return n;
+    n.state = playing_ ? Now::Playing : Now::Paused;
+    n.peak = peak_;
+    if (marks_.empty()) { n.id = reading_; n.seconds = wantFrom_; return n; }
+    const Mark& m = marks_.front();
+    n.id = m.id;
+    n.format = m.format;
+    n.length = m.format.rate ? static_cast<double>(m.format.frames) / m.format.rate : 0;
+    n.seconds = n.length > 0 ? std::min(heardAt(), n.length) : heardAt();
+    if (!rates_.empty()) n.kbps = rates_.front().kbps;
+    return n;
+}
+
+void Engine::pull(float* out, int frames) {
+    bool finished = false;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        const float target = playing_ ? volume_ : 0.0f;
+        const float step = 1.0f / (0.012f * static_cast<float>(rate_));          // 12 ms, end to end
+        std::array<float, 2> top{};
+        float* const start = out;
+        for (int i = 0; i < frames; ++i, out += 2) {
+            const bool sounding = active_ && held() > 0 && (playing_ || gain_ > 0);
+            if (!sounding) {
+                // Let the last sample die away instead of dropping to zero, which would click.
+                for (int c = 0; c < 2; ++c) out[c] = last_[c] *= 0.98f;
+                if (active_ && playing_ && !ended_ && primed_) { ++gaps_; primed_ = false; }
+                continue;
+            }
+            primed_ = true;
+            gain_ += std::clamp(target - gain_, -step, step);
+            const float* in = &ring_[(played_ % room_) * 2];
+            for (int c = 0; c < 2; ++c) {
+                out[c] = last_[c] = in[c] * gain_;
+                top[c] = std::max(top[c], std::fabs(in[c]));
+            }
+            ++played_;
+            while (marks_.size() > 1 && marks_[1].at <= played_) marks_.pop_front();
+            while (rates_.size() > 1 && rates_[1].at <= played_) rates_.pop_front();
+        }
+        for (float* o = start; tailAt_ < tail_.size() && o < out; ++o, ++tailAt_) *o += tail_[tailAt_];
+        const float fall = std::exp(-static_cast<float>(frames) / (0.25f * static_cast<float>(rate_)));
+        for (int c = 0; c < 2; ++c) peak_[c] = std::max(playing_ ? top[c] : 0.0f, peak_[c] * fall);
+        if (active_ && playing_ && ended_ && held() == 0) {
+            finished = true;
+            playing_ = active_ = false;
+            marks_.clear();
+            rates_.clear();
+        }
+    }
+    wake_.notify_all();
+    if (finished && onEnd) onEnd();
+}
+
+void Engine::run() {
+    std::unique_ptr<Decoder> decoder;
+    SDL_AudioStream* convert = nullptr;          // to our rate and stereo; kept across files so the joins are seamless
+    std::vector<float> in, ready;
+    uint64_t turn = 0;
+    const size_t chunk = 4096;
+
+    std::unique_lock<std::mutex> l(m_);
+    for (;;) {
+        wake_.wait(l, [&] { return quit_ || turn != turn_ || (!ended_ && held() + chunk * 2 < room_); });
+        if (quit_) break;
+        if (turn != turn_) {
+            turn = turn_;
+            decoder.reset();
+            SDL_DestroyAudioStream(convert);
+            convert = nullptr;
+        }
+        if (ended_) continue;
+
+        if (!decoder) {
+            const unsigned id = want_;
+            const double from = wantFrom_;
+            std::string path, why;
+            for (const Item& i : queue_) if (i.id == id) path = i.path;
+            l.unlock();
+            auto d = openDecoder(path, why);
+            if (d && from > 0) {
+                const uint64_t frame = static_cast<uint64_t>(from * d->format().rate);
+                const uint64_t last = d->format().frames;
+                if (!d->seek(last ? std::min(frame, last) : frame)) { d.reset(); why = "can't move around in this file"; }
+            }
+            if (d) {
+                const SDL_AudioSpec have{SDL_AUDIO_F32, d->format().channels, d->format().rate}, ours{SDL_AUDIO_F32, 2, rate_};
+                if (convert ? !SDL_SetAudioStreamFormat(convert, &have, nullptr) : !(convert = SDL_CreateAudioStream(&have, &ours))) {
+                    d.reset();
+                    why = "its sound format isn't supported";
+                }
+            }
+            if (d && d->format().frames && onLength) onLength(id, static_cast<double>(d->format().frames) / d->format().rate);
+            if (!d && onTrouble) onTrouble(id, why);
+            l.lock();
+            if (turn != turn_) continue;
+            if (d) {
+                decoder = std::move(d);
+                reading_ = id;
+                marks_.push_back({written_, id, from, decoder->format()});
+            } else {                             // skip over it
+                want_ = after(id);
+                wantFrom_ = 0;
+                if (!want_) { ended_ = true; if (marks_.empty()) active_ = playing_ = false; }
+            }
+            if (d || ended_) continue;
+            if (!decoder) continue;
+        }
+
+        l.unlock();
+        const int channels = decoder->format().channels;
+        in.resize(chunk * static_cast<size_t>(channels));
+        const uint64_t got = decoder->read(in.data(), chunk);
+        const int kbps = decoder->kbps();
+        if (got) SDL_PutAudioStreamData(convert, in.data(), static_cast<int>(got * static_cast<size_t>(channels) * sizeof(float)));
+        l.lock();
+        if (turn != turn_) continue;
+        bool last = false;
+        if (!got) {
+            decoder.reset();
+            want_ = after(reading_);
+            wantFrom_ = 0;
+            last = want_ == 0;
+            if (last) SDL_FlushAudioStream(convert);
+        }
+        // Move whatever is converted into the buffer, never more than it has room for.
+        for (;;) {
+            const uint64_t space = room_ - held();
+            const int have = SDL_GetAudioStreamAvailable(convert) / static_cast<int>(2 * sizeof(float));
+            const size_t n = static_cast<size_t>(std::min<uint64_t>(space, static_cast<uint64_t>(std::max(0, have))));
+            if (n) {
+                ready.resize(n * 2);
+                const int bytes = SDL_GetAudioStreamData(convert, ready.data(), static_cast<int>(n * 2 * sizeof(float)));
+                const size_t frames = bytes > 0 ? static_cast<size_t>(bytes) / (2 * sizeof(float)) : 0;
+                const size_t at = static_cast<size_t>(written_ % room_), first = std::min(frames, static_cast<size_t>(room_) - at);
+                std::memcpy(&ring_[at * 2], ready.data(), first * 2 * sizeof(float));
+                std::memcpy(ring_.data(), ready.data() + first * 2, (frames - first) * 2 * sizeof(float));
+                if (kbps && (rates_.empty() || rates_.back().kbps != kbps)) rates_.push_back({written_, kbps});
+                written_ += frames;
+                if (!frames) break;
+            }
+            if (SDL_GetAudioStreamAvailable(convert) <= 0) break;
+            wake_.wait(l, [&] { return quit_ || turn != turn_ || held() < room_ / 2; });
+            if (quit_ || turn != turn_) break;
+        }
+        if (turn == turn_ && last) { ended_ = true; reading_ = marks_.empty() ? 0 : marks_.back().id; }
+    }
+    l.unlock();
+    SDL_DestroyAudioStream(convert);
+}
+
+} // namespace kwomo

@@ -1,0 +1,11 @@
+# Writes the fonts out as C++ arrays.
+file(WRITE ${OUT}.tmp "extern const unsigned char kSans[], kMono[];\n")
+foreach(pair "kSans=AtkinsonHyperlegibleNext-Medium.ttf" "kMono=AtkinsonHyperlegibleMono-Medium.ttf")
+    string(REPLACE "=" ";" pair "${pair}")
+    list(GET pair 0 name)
+    list(GET pair 1 font)
+    file(READ ${DIR}/${font} hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
+    file(APPEND ${OUT}.tmp "const unsigned char ${name}[] = {${bytes}};\n")
+endforeach()
+file(RENAME ${OUT}.tmp ${OUT})

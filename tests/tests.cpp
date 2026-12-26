@@ -1,0 +1,241 @@
+// Checks the parts you'd hear go wrong. Makes its own WAV files; pass a folder of music to try real ones too.
+#include "Decoder.h"
+#include "Engine.h"
+#include "Playlist.h"
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+
+using namespace kwomo;
+namespace fs = std::filesystem;
+
+static int fails = 0, passes = 0;
+static void check(bool ok, const std::string& what) {
+    ok ? ++passes : ++fails;
+    if (!ok) std::printf("FAIL %s\n", what.c_str());
+}
+
+static const double kTau = 6.283185307179586;
+
+// A 16-bit WAV holding part of one long 441 Hz tone, starting `offset` frames in.
+static std::string tone(const fs::path& p, int rate, int channels, int frames, int offset = 0) {
+    std::ofstream o(p, std::ios::binary);
+    const auto u32 = [&](uint32_t v) { o.write(reinterpret_cast<char*>(&v), 4); };
+    const auto u16 = [&](uint16_t v) { o.write(reinterpret_cast<char*>(&v), 2); };
+    const uint32_t bytes = static_cast<uint32_t>(frames * channels * 2);
+    o << "RIFF"; u32(36 + bytes); o << "WAVEfmt "; u32(16); u16(1); u16(static_cast<uint16_t>(channels));
+    u32(static_cast<uint32_t>(rate)); u32(static_cast<uint32_t>(rate * channels * 2)); u16(static_cast<uint16_t>(channels * 2)); u16(16);
+    o << "data"; u32(bytes);
+    for (int i = 0; i < frames; ++i)
+        for (int c = 0; c < channels; ++c)
+            u16(static_cast<uint16_t>(static_cast<int16_t>(20000 * std::sin(kTau * 441 * (i + offset) / rate))));
+    return p.string();
+}
+
+struct Heard {
+    std::vector<float> left;
+    std::vector<unsigned> order;
+    bool ended = false;
+};
+
+// Plays to the end faster than real time, waiting for the reader where a sound card would take its time.
+static Heard listen(Engine& e, double most = 30, const std::function<void(double)>& each = {}) {
+    Heard h;
+    bool end = false;
+    e.onEnd = [&] { end = true; };
+    std::vector<float> b(1024);
+    const auto began = std::chrono::steady_clock::now();
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    while (!end && h.left.size() < most * e.rate() && std::chrono::steady_clock::now() - began < std::chrono::seconds(20)) {
+        e.pull(b.data(), 512);
+        for (int i = 0; i < 512; ++i) h.left.push_back(b[static_cast<size_t>(i) * 2]);
+        const Now n = e.now();
+        if (n.id && (h.order.empty() || h.order.back() != n.id)) h.order.push_back(n.id);
+        if (each) each(static_cast<double>(h.left.size()) / e.rate());
+        std::this_thread::sleep_for(std::chrono::microseconds(150));
+    }
+    h.ended = end;
+    return h;
+}
+
+// Biggest departure from a smooth tone: a tone is exactly predictable from its last two samples, a gap or click isn't.
+static double roughness(const std::vector<float>& s, int rate, size_t from, size_t to) {
+    const double k = 2 * std::cos(kTau * 441 / rate);
+    double worst = 0;
+    for (size_t i = from + 2; i < std::min(to, s.size()); ++i) worst = std::max(worst, std::fabs(s[i] - (k * s[i - 1] - s[i - 2])));
+    return worst;
+}
+
+static size_t sounding(const std::vector<float>& s) {
+    size_t end = s.size();
+    while (end && std::fabs(s[end - 1]) < 0.02f) --end;
+    return end;
+}
+
+int main(int argc, char** argv) {
+    const fs::path dir = fs::temp_directory_path() / "kwomo-tests";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "sub");
+
+    {   // no gap between files
+        const std::string a = tone(dir / "a.wav", 44100, 2, 44100), b = tone(dir / "b.wav", 44100, 2, 44100, 44100);
+        Engine e(44100);
+        std::vector<std::pair<unsigned, double>> lengths;
+        e.onLength = [&](unsigned id, double s) { lengths.push_back({id, s}); };
+        e.setQueue({{1, a}, {2, b}});
+        e.play(1);
+        const Heard h = listen(e);
+        check(h.ended, "reaches the end");
+        check(h.order == std::vector<unsigned>{1, 2}, "plays both, in order");
+        check(std::abs(static_cast<int>(sounding(h.left)) - 88200) < 200, "is exactly as long as both files: " + std::to_string(sounding(h.left)));
+        check(roughness(h.left, 44100, 2000, 87000) < 0.002, "no gap or click at the join");
+        check(e.gaps() == 0, "never runs dry");
+        check(lengths.size() == 2 && std::fabs(lengths[0].second - 1) < 1e-6, "reports lengths");
+        check(e.now().state == Now::Stopped, "stops at the end");
+    }
+    {   // resampled, and still no gap
+        const std::string a = tone(dir / "c.wav", 44100, 2, 44100), b = tone(dir / "d.wav", 44100, 2, 44100, 44100);
+        Engine e(48000);
+        e.setQueue({{1, a}, {2, b}});
+        e.play(1);
+        const Heard h = listen(e);
+        check(roughness(h.left, 48000, 2000, 94000) < 0.004, "no gap when converting 44.1 to 48 kHz: " + std::to_string(roughness(h.left, 48000, 2000, 94000)));
+        check(std::abs(static_cast<int>(sounding(h.left)) - 96000) < 300, "right length after converting");
+    }
+    {   // a mixture, with a missing file and a broken one in the middle
+        std::ofstream(dir / "bad.flac", std::ios::binary) << "fLaCnot really";
+        std::ofstream(dir / "text.mp3", std::ios::binary) << "this is a shopping list";
+        Engine e(44100);
+        std::vector<unsigned> trouble;
+        e.onTrouble = [&](unsigned id, const std::string& why) { trouble.push_back(id); check(!why.empty(), "says why"); };
+        e.setQueue({{1, tone(dir / "e.wav", 22050, 1, 11025)}, {2, (dir / "nowhere.wav").string()}, {3, (dir / "bad.flac").string()},
+                    {4, (dir / "text.mp3").string()}, {5, tone(dir / "f.wav", 96000, 2, 48000)}});
+        e.play(1);
+        const Heard h = listen(e);
+        check(h.ended && h.order == std::vector<unsigned>{1, 5}, "skips what it can't play and carries on");
+        check(trouble == std::vector<unsigned>{2, 3, 4}, "reports each one once");
+        check(std::abs(static_cast<int>(sounding(h.left)) - 44100) < 400, "mixed rates and mono come out the right length: " + std::to_string(sounding(h.left)));
+    }
+    {   // nothing playable at all
+        Engine e(44100);
+        e.setQueue({{1, (dir / "nowhere.wav").string()}});
+        e.play(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        check(e.now().state == Now::Stopped, "stops if nothing can be played");
+    }
+    {   // seeking, pausing, volume
+        const std::string a = tone(dir / "g.wav", 44100, 2, 44100 * 20);
+        Engine e(44100);
+        e.setQueue({{1, a}});
+        e.play(1, 5);
+        std::vector<float> b(1024);
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        e.pull(b.data(), 512);
+        check(std::fabs(e.now().seconds - 5) < 0.05, "starts where told");
+        e.seek(12);
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        e.pull(b.data(), 512);
+        check(std::fabs(e.now().seconds - 12) < 0.05, "jumps to a time");
+        e.pause(true);
+        for (int i = 0; i < 10; ++i) e.pull(b.data(), 512);
+        const double at = e.now().seconds;
+        for (int i = 0; i < 40; ++i) e.pull(b.data(), 512);
+        check(e.now().seconds == at && std::fabs(b[1022]) < 1e-3f, "pause holds its place and goes quiet");
+        check(e.now().state == Now::Paused, "says it's paused");
+        e.pause(false);
+        e.setVolume(0.5f);
+        float top = 0;
+        for (int i = 0; i < 40; ++i) { e.pull(b.data(), 512); if (i > 10) for (float x : b) top = std::max(top, std::fabs(x)); }
+        check(std::fabs(top - 0.25f * 20000 / 32768) < 0.01f, "volume");
+        e.seek(500);
+        const Heard h = listen(e, 5);
+        check(h.ended, "a jump past the end finishes the track");
+        check(e.gaps() == 0, "jumping isn't counted as running dry");
+    }
+    {   // skipping: the old sound fades out while the new one fades in, so nothing jumps
+        const std::string a = tone(dir / "k.wav", 44100, 2, 44100 * 3), b = tone(dir / "l.wav", 44100, 2, 44100 * 3, 50);
+        Engine e(44100);
+        e.setQueue({{1, a}, {2, b}});
+        e.play(1);
+        int skips = 0;
+        const Heard h = listen(e, 2, [&](double t) { if (t > 0.2 * (skips + 1) && skips < 8) { ++skips; if (skips % 3) e.play(1 + skips % 2); else e.seek(1); } });
+        const double r = roughness(h.left, 44100, 2000, 88000);
+        check(skips == 8 && r < 0.004, "no click when skipping: " + std::to_string(r));
+    }
+    {   // changing the list while the next track is already read ahead
+        const std::string a = tone(dir / "h.wav", 44100, 2, 44100), b = tone(dir / "i.wav", 44100, 2, 22050), c = tone(dir / "j.wav", 44100, 2, 22050);
+        Engine e(44100);
+        e.setQueue({{1, a}, {2, b}, {3, c}});
+        e.play(1);
+        bool changed = false;
+        Heard h = listen(e, 10, [&](double t) { if (!changed && t > 0.3) { changed = true; e.setQueue({{1, a}, {3, c}}); } });
+        check(h.ended && h.order == std::vector<unsigned>{1, 3}, "a removed track isn't played");
+        check(std::abs(static_cast<int>(sounding(h.left)) - 66150) < 300, "and leaves nothing behind");
+        e.setQueue({{1, a}});
+        e.play(1);
+        changed = false;
+        h = listen(e, 10, [&](double t) { if (!changed && t > 0.3) { changed = true; e.setQueue({{1, a}, {4, b}}); } });
+        check(h.order == std::vector<unsigned>{1, 4}, "a track added at the last minute is played");
+    }
+    {   // lists
+        tone(dir / "sub" / "10 ten.wav", 8000, 1, 800);
+        tone(dir / "sub" / "2 two.wav", 8000, 1, 800);
+        tone(dir / "sub" / "1 \xC3\xA9t\xC3\xA9.wav", 8000, 1, 800);
+        std::ofstream(dir / "sub" / "cover.jpg") << "x";
+        Playlist p;
+        check(p.add((dir / "sub").string()) == 3, "a folder adds only music");
+        check(p.at(0).title == "1 \xC3\xA9t\xC3\xA9" && p.at(1).title == "2 two" && p.at(2).title == "10 ten", "in the order a person would use");
+        p.at(1).seconds = 61.6;
+        p.at(1).title = "Two, the song";
+        p.move(2, 0);
+        check(p.at(0).title == "10 ten" && p.at(2).title == "Two, the song", "move up");
+        p.move(0, 2);
+        check(p.at(2).title == "10 ten", "move down");
+        const std::string list = (dir / "mine.m3u8").string();
+        check(p.save(list), "saves");
+        std::ifstream in(list);
+        const std::string text((std::istreambuf_iterator<char>(in)), {});
+        check(text.find("\nsub/2 two.wav\n") != std::string::npos, "with paths that still work if the folder moves");
+        Playlist q;
+        check(q.add(list) == 3 && q.at(1).title == "Two, the song" && q.at(1).seconds == 62 && q.at(0).path == p.at(0).path, "opens what it saved");
+        std::ofstream(dir / "win.m3u", std::ios::binary) << "\xEF\xBB\xBF#EXTM3U\r\nsub\\2 two.wav\r\n\r\nwin.m3u\r\n";
+        Playlist w;
+        w.add((dir / "win.m3u").string());
+        check(w.size() >= 1 && w.size() < 10 && fs::exists(w.at(0).path), "a list from Windows, and one that includes itself");
+        check(!p.save("/nowhere/at/all.m3u8"), "says so when it can't save");
+        const unsigned id = p.at(1).id;
+        p.remove(0);
+        check(p.find(id) == 0 && p.find(9999) == -1, "finds a track after changes");
+    }
+
+    if (argc > 1) {                              // real music
+        Playlist p;
+        p.add(argv[1]);
+        for (const Track& t : p.tracks()) {
+            std::string why;
+            const auto start = std::chrono::steady_clock::now();
+            const auto ms = [&] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(); };
+            auto d = openDecoder(t.path, why);
+            check(d != nullptr, t.title + ": " + why);
+            if (!d) continue;
+            const double open = ms();
+            const Format f = d->format();
+            uint64_t n = 0, got;
+            std::vector<float> b(8192 * static_cast<size_t>(f.channels));
+            while ((got = d->read(b.data(), 8192))) n += got;
+            const double all = ms();
+            d->seek(f.frames / 2);
+            const double jump = ms() - all;
+            std::printf("%s\n    %s %d Hz %d ch, %.3f s, opens in %.0f ms, decodes at %.0fx, jumps in %.0f ms\n", t.title.c_str(), f.name.c_str(),
+                        f.rate, f.channels, static_cast<double>(f.frames) / f.rate, open, static_cast<double>(n) / f.rate * 1000 / (all - open), jump);
+            check(n == f.frames, t.title + ": says " + std::to_string(f.frames) + " frames, has " + std::to_string(n));
+        }
+    }
+    fs::remove_all(dir);
+    std::printf("%d passed, %d failed\n", passes, fails);
+    return fails ? 1 : 0;
+}
