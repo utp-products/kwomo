@@ -27,6 +27,9 @@ public:
     virtual int kbps() const = 0;
 };
 
+// What `why` says when there is no such file.
+inline constexpr char kMissing[] = "the file isn't there";
+
 // nullptr, with a plain reason in `why`, if the file can't be played.
 std::unique_ptr<Decoder> openDecoder(const std::string& path, std::string& why);
 

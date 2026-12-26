@@ -245,6 +245,30 @@ int main(int argc, char** argv) {
         Playlist r;
         r.add((dir / "moved" / "again.xspf").string());
         check(r.size() == 3 && r.at(1).path == o.at(1).path, "without losing it when saving");
+        check(o.name() == "My list" && r.name() == "My list", "keeps the list's own name");
+        // The way Strawberry writes them.
+        const fs::path sb = dir / "sb" / "lists";
+        fs::create_directories(sb);
+        const std::string cover = "<image>../../.var/app/covers/a%20b.jpg</image>";
+        std::ofstream(sb / "s.xspf") << "<playlist version=\"1\"><title>Morning 01</title><trackList><track><location>/away/%281998%29 P%C3%A9n/08 - l%C3%A0.mp3</location>"
+            "<title>L\xC3\xA0</title><trackNum>8</trackNum>" << cover << "</track></trackList></playlist>";
+        Playlist s;
+        s.add((sb / "s.xspf").string());
+        check(s.at(0).path == "/away/(1998) P\xC3\xA9n/08 - l\xC3\xA0.mp3", "finds names written half the web's way, even when they aren't there");
+        check(!openDecoder(s.at(0).path, why) && why == kMissing, "and says they're missing");
+        s.save((sb / "s2.xspf").string());
+        std::ifstream back(sb / "s2.xspf");
+        const std::string wrote((std::istreambuf_iterator<char>(back)), {});
+        check(wrote.find("<title>Morning 01</title>") != std::string::npos && wrote.find("<trackNum>8</trackNum>") != std::string::npos && wrote.find(cover) != std::string::npos,
+              "gives back the name, track number and cover it was given");
+        s.save((sb / "s.m3u8").string());
+        Playlist u;
+        u.add((sb / "s.m3u8").string());
+        check(u.name() == "Morning 01", "an M3U8 keeps the name too");
+        u.add((dir / "moved" / "other.xspf").string());
+        check(u.name() == "Morning 01" && u.size() == 4, "adding a second list doesn't rename the first");
+        u.clear();
+        check(u.name().empty(), "an emptied list has no name");
     }
     {   // tags
         const auto frame = [](const std::string& id, const std::string& body) {

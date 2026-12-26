@@ -80,7 +80,7 @@ App::~App() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.2.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.2.1", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
@@ -127,8 +127,8 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
     } else {                                     // opened by itself: put back the last list, ready but quiet
         const int at = selected_;
         std::error_code ec;
-        const std::string last = home() + "last.m3u8";
-        if (fs::exists(fs::u8path(last), ec)) list_.add(last);
+        for (const char* last : {"last.xspf", "last.m3u8"})      // before 0.2.1 it was an M3U8
+            if (fs::exists(fs::u8path(home() + last), ec)) { list_.add(home() + last); break; }
         selected_ = at;
         listChanged();
     }
@@ -320,7 +320,7 @@ void App::drawList(View& v, Box b) {
         if (on) c.fill(r, look_.accent);
         if (i == selected_) c.frame(r, on ? look_.text : look_.accent, 1);
         const SDL_Color ink = on ? look_.onAccent : t.trouble.empty() ? look_.text : look_.soft;
-        const std::string len = !t.trouble.empty() ? "won't play" : t.seconds > 0 ? clock(t.seconds) : "";
+        const std::string len = t.trouble == kMissing ? "missing" : !t.trouble.empty() ? "won't play" : t.seconds > 0 ? clock(t.seconds) : "";
         const float lw = len.empty() ? 0 : c.textWidth(len, 13, Face::Sans) + 12;
         c.text(std::to_string(i + 1) + ". " + t.label(), {r.x + 8, r.y, r.w - 16 - lw, r.h}, 14, ink);
         c.text(len, {r.x, r.y, r.w - 8, r.h}, 13, ink, Face::Sans, Canvas::Right);
@@ -395,6 +395,8 @@ void App::handle(const SDL_Event& e) {
         case Length: if (i >= 0) { list_.at(i).seconds = t->seconds; list_.at(i).trouble.clear(); } break;
         case Trouble:
             if (i >= 0) { list_.at(i).trouble = t->text; say("Skipped " + list_.at(i).label() + ": " + t->text); }
+            if (t->text == kMissing && std::all_of(list_.tracks().begin(), list_.tracks().end(), [](const Track& k) { return k.trouble == kMissing; }))
+                say("None of these files are there. Is the drive plugged in?");
             break;
         case End: break;
         case Looked: look(); break;                     // in case the list grew meanwhile
@@ -774,7 +776,7 @@ void App::saveSettings() {
     out << "volume=" << volume_ << "\nwidth=" << static_cast<int>(main_.canvas ? main_.canvas->width() : 420)
         << "\nheight=" << (alone || !main_.canvas ? tall_ : static_cast<int>(main_.canvas->height())) << "\nfolded=" << (folded_ ? 1 : 0)
         << "\ntrack=" << (current_ >= 0 ? current_ : selected_) << '\n';
-    if (remember_) list_.save(dir + "last.m3u8");
+    if (remember_) list_.save(dir + "last.xspf");
 }
 
 } // namespace kwomo

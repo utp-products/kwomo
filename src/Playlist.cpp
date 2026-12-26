@@ -154,6 +154,8 @@ int Playlist::addM3u(const std::string& path, int depth) {
     double seconds = 0;
     int added = 0;
     bool first = true;
+    const bool fresh = tracks_.empty() && depth == 0;
+    if (fresh) name_.clear();
     while (std::getline(in, line)) {
         if (first && line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
         first = false;
@@ -165,6 +167,7 @@ int Playlist::addM3u(const std::string& path, int depth) {
             title = comma == std::string::npos ? "" : line.substr(comma + 1);
             continue;
         }
+        if (fresh && !line.compare(0, 10, "#PLAYLIST:")) name_ = trim(line.substr(10));
         if (line[0] == '#') continue;
 #ifndef _WIN32
         std::replace(line.begin(), line.end(), '\\', '/');   // lists written on Windows
@@ -194,6 +197,9 @@ int Playlist::addXspf(const std::string& path) {
     std::string text;
     std::vector<std::string> inside;             // the tags we're in
     int added = 0;
+    const bool fresh = tracks_.empty();
+    if (fresh) name_.clear();
+    const auto full = [&](const std::string& s) { const fs::path p = fs::u8path(s); return (p.is_relative() ? folder / p : p).lexically_normal(); };
     for (size_t i = 0; i < x.size();) {
         if (x[i] != '<') {
             const size_t next = std::min(x.find('<', i), x.size());
@@ -227,6 +233,9 @@ int Playlist::addXspf(const std::string& path) {
         else if (ours && name == "creator") t.artist = value;
         else if (ours && name == "album") t.album = value;
         else if (ours && name == "duration") t.seconds = std::max(0.0, std::atof(value.c_str()) / 1000);
+        else if (ours && name == "trackNum") t.number = std::max(0, std::atoi(value.c_str()));
+        else if (ours && name == "image" && !value.empty()) t.image = isStream(value) ? value : full(fromUri(value)).u8string();
+        else if (fresh && name == "title" && inside.size() == 1) name_ = value;
         else if (name == "track" && !t.path.empty()) {
             std::string where = t.path;
             if (!where.compare(0, 5, "file:")) {
@@ -238,7 +247,6 @@ int Playlist::addXspf(const std::string& path) {
             } else if (!isStream(where)) {
                 // Meant to be written the web's way, with %20 for a space, but not every player does. Believe the disk.
                 std::error_code ec;
-                const auto full = [&](const std::string& s) { const fs::path p = fs::u8path(s); return (p.is_relative() ? folder / p : p).lexically_normal(); };
                 fs::path p = full(where);
                 if (!fs::exists(p, ec)) p = full(fromUri(where));
                 where = p.u8string();
@@ -249,6 +257,8 @@ int Playlist::addXspf(const std::string& path) {
             mine.artist = t.artist;
             mine.album = t.album;
             mine.seconds = t.seconds;
+            mine.number = t.number;
+            mine.image = t.image;
             ++added;
         }
     }
@@ -257,6 +267,7 @@ int Playlist::addXspf(const std::string& path) {
 
 void Playlist::remove(int i) {
     if (i >= 0 && i < size()) tracks_.erase(tracks_.begin() + i);
+    if (tracks_.empty()) name_.clear();
 }
 
 void Playlist::move(int from, int to) {
@@ -280,7 +291,14 @@ bool Playlist::save(const std::string& path) const {
     {
         std::ofstream out(part, std::ios::binary | std::ios::trunc);
         const bool xspf = isXspf(target);
-        out << (xspf ? "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\">\n  <trackList>\n" : "#EXTM3U\n");
+        if (xspf) {
+            out << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\">\n";
+            if (!name_.empty()) out << "  <title>" << escape(name_) << "</title>\n";
+            out << "  <trackList>\n";
+        } else {
+            out << "#EXTM3U\n";
+            if (!name_.empty()) out << "#PLAYLIST:" << name_ << '\n';
+        }
         for (const auto& t : tracks_) {
             const fs::path p = fs::u8path(t.path);
             const fs::path rel = isStream(t.path) ? fs::path() : p.lexically_relative(folder);
@@ -295,6 +313,11 @@ bool Playlist::save(const std::string& path) const {
             if (!t.artist.empty()) out << "      <creator>" << escape(t.artist) << "</creator>\n";
             if (!t.album.empty()) out << "      <album>" << escape(t.album) << "</album>\n";
             if (t.seconds > 0) out << "      <duration>" << static_cast<long>(t.seconds * 1000 + 0.5) << "</duration>\n";
+            if (t.number > 0) out << "      <trackNum>" << t.number << "</trackNum>\n";
+            if (!t.image.empty()) {
+                const fs::path cover = fs::u8path(t.image).lexically_relative(folder);
+                out << "      <image>" << escape(isStream(t.image) ? t.image : cover.empty() ? "file://" + toUri(t.image) : toUri(cover.generic_u8string())) << "</image>\n";
+            }
             out << "    </track>\n";
         }
         if (xspf) out << "  </trackList>\n</playlist>\n";

@@ -187,7 +187,11 @@ std::unique_ptr<Decoder> openDecoder(const std::string& path, std::string& why) 
     // Go by what is in the file, not by its name: plenty of ".mp3" files are something else.
     if (path.find("://") != std::string::npos) { why = "kWomo doesn't play streams"; return nullptr; }
     File probe;
-    if (!probe.open(path)) { why = "can't open the file"; return nullptr; }
+    if (!probe.open(path)) {
+        std::error_code ec;
+        why = std::filesystem::exists(std::filesystem::u8path(path), ec) ? "can't open the file" : kMissing;
+        return nullptr;
+    }
     unsigned char head[12] = {};
     const size_t got = probe.read(head, sizeof head);
     std::unique_ptr<Decoder> d;

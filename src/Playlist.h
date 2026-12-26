@@ -11,6 +11,8 @@ struct Track {
     std::string title;         // from its tags, or the list it came in, or its file name
     std::string artist, album;
     double seconds = 0;        // 0 until known
+    int number = 0;            // its place on the album, and where its cover is: kept from the list, for the next player
+    std::string image;
     std::string trouble;       // why it wouldn't play, if it wouldn't
     unsigned id = 0;           // stays the same when the list is reordered
 
@@ -30,7 +32,8 @@ public:
     int add(const std::string& path);
     void remove(int i);
     void move(int from, int to);
-    void clear() { tracks_.clear(); }
+    void clear() { tracks_.clear(); name_.clear(); }
+    const std::string& name() const { return name_; }   // what the list calls itself, if it does
     double seconds() const;
 
     // XSPF if the name ends in .xspf, otherwise M3U8. Files beside the list are named relative to it, so both can move.
@@ -41,6 +44,7 @@ private:
     int addXspf(const std::string& path);
     int addFile(const std::string& path);
     std::vector<Track> tracks_;
+    std::string name_;
     unsigned next_ = 1;
 };
 
