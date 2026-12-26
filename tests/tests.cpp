@@ -1,6 +1,7 @@
 // Checks the parts you'd hear go wrong. Makes its own WAV files; pass a folder of music to try real ones too.
 #include "Decoder.h"
 #include "Engine.h"
+#include "Find.h"
 #include "Modules.h"
 #include "Playlist.h"
 #include "Tags.h"
@@ -300,6 +301,15 @@ int main(int argc, char** argv) {
         check(big.add(std::move(more)) == 1 && big.name() == "Morning 01" && more.empty(), "one list takes in another, name and all");
         big.add(std::move(u));
         check(big.size() == 5 && big.find(big.at(4).id) == 4 && big.find(big.at(0).id) == 0 && big.find(999) == -1 && big.at(1).id != big.at(0).id, "with ids that stay apart");
+        std::ofstream(sb / "r.m3u8") << "#EXTM3U\n#EXTINF:1,Bj\xC3\xB6rk - J\xC3\xB3ga\n/m/a.mp3\n/m/a.mp3\n#EXTINF:2,D\xE2\x80\x99" "Angelo - Sm\xC3\xB8rrebr\xC3\xB8" "d\n/m/b.mp3\n/m/a.mp3\n/m/c.mp3\n/m/c.mp3\n/m/c.mp3\n";
+        Playlist dup;
+        dup.add((sb / "r.m3u8").string());
+        check(find(dup, "joga BJORK") == std::vector<int>{0} && find(dup, "d'angelo") == std::vector<int>{2} && find(dup, "smorrebrod").size() == 1, "finds without the accents");
+        check(find(dup, "c.mp3").size() == 3 && find(dup, "bjork angelo").empty() && find(dup, "  ").size() == 7, "every word counts, and none finds all");
+        check(plain("\xD0\x9C\xD0\x98\xD0\xA0 \xCE\xA9 J\xCC\x81\xFF") == "\xD0\xBC\xD0\xB8\xD1\x80 \xCF\x89 j", "other alphabets, loose accents, and bytes that aren't text");
+        const unsigned second = dup.at(1).id, later = dup.at(3).id;
+        check(dup.repeats() == 3 && dup.clearRepeats(second) == 3 && dup.size() == 4 && dup.repeats() == 0, "clears songs listed twice running");
+        check(dup.at(0).id == second && dup.at(2).id == later, "keeps the one playing, and one that comes back later");
         std::atomic<bool> enough{true};
         Playlist none;
         none.stopWhen(&enough);

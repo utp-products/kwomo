@@ -45,7 +45,7 @@ private:
         int focus = 0;                           // the control's name, or 0
         float mx = -1, my = -1;
     };
-    enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List };
+    enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List, Find, Words, Repeats };
 
     void draw();
     void drawMain();
@@ -68,6 +68,18 @@ private:
     void playPause();
     void step(int by);
     void removeSelected();
+    void clearRepeats();
+    void keepForUndo();
+    void undo();
+    void openFind();
+    void closeFind();
+    void findAgain();
+    void type(const std::string& s);
+    void listen();
+    int rows() const { return finding_ ? static_cast<int>(found_.size()) : list_.size(); }
+    int trackAt(int row) const { return finding_ ? found_[static_cast<size_t>(row)] : row; }
+    int rowOf(int track) const;
+    void selectRow(int row);
     void moveSelected(int by);
     void select(int i);
     void fold(bool on);
@@ -91,6 +103,13 @@ private:
     View main_, popped_;
     Now now_;
     int current_ = -1, selected_ = 0;
+    int repeats_ = 0;
+    bool finding_ = false, typing_ = false;      // looking for something; the keyboard writes in the box
+    std::string words_;
+    int from_ = 0;                               // where you were, in case nothing turns up
+    std::vector<int> found_;                     // which tracks the list is showing, while finding
+    Playlist before_;                            // the list as it was, for one step back
+    bool canUndo_ = false;
     float scroll_ = 0;
     float volume_ = 0.8f, seekTo_ = -1;
     bool folded_ = false, quit_ = false, dirty_ = true, remember_ = false, reveal_ = false;

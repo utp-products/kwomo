@@ -274,6 +274,23 @@ int Playlist::addXspf(const std::string& path) {
     return added;
 }
 
+int Playlist::repeats() const {
+    int n = 0;
+    for (int i = 1; i < size(); ++i) n += at(i).path == at(i - 1).path;
+    return n;
+}
+
+int Playlist::clearRepeats(unsigned keep) {
+    std::vector<Track> left;
+    for (Track& t : tracks_) {
+        if (left.empty() || left.back().path != t.path) left.push_back(std::move(t));
+        else if (t.id == keep) left.back() = std::move(t);
+    }
+    const int gone = size() - static_cast<int>(left.size());
+    tracks_ = std::move(left);
+    return gone;
+}
+
 void Playlist::remove(int i) {
     if (i >= 0 && i < size()) tracks_.erase(tracks_.begin() + i);
     if (tracks_.empty()) name_.clear();

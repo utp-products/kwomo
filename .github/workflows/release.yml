@@ -1,0 +1,70 @@
+# Builds the packages when a version tag arrives, and puts them in a draft release. Nobody sees it until it's published by
+# hand. See packaging/RELEASING.md. "Run workflow" on the Actions page builds them without making a release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.server_url == 'https://github.com'     # Forgejo reads this folder too
+    strategy:
+      matrix:
+        on: ["debian:trixie", "ubuntu:26.04"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.on }}
+    timeout-minutes: 30
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Get the tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git cmake g++ make dpkg-dev file pkg-config \
+            libsdl3-dev libavformat-dev libavcodec-dev libavutil-dev
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag and the version must agree
+        if: github.ref_type == 'tag'
+        run: grep -q "^project(kwomo VERSION ${GITHUB_REF_NAME#v} " CMakeLists.txt
+      - name: Build and test
+        run: sh packaging/deb.sh
+      - name: Install it and see that it runs
+        run: |
+          apt-get install -y --no-install-recommends ./build-deb/kwomo_*.deb
+          kwomo --version
+          kwomo --modules | tee found
+          grep -q "^FFmpeg: Plays" found
+      - name: Name it for the shelf
+        id: name
+        run: echo "of=$(cd build-deb && ls kwomo_*.deb)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.name.outputs.of }}
+          path: build-deb/kwomo_*.deb
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          merge-multiple: true
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum kwomo_*.deb | tee SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes \
+            --title "kWomo ${GITHUB_REF_NAME#v}" kwomo_*.deb SHA256SUMS

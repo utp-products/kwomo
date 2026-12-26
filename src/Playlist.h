@@ -34,6 +34,9 @@ public:
     int add(Playlist&& other);                   // everything in it, which keeps nothing
     void stopWhen(const std::atomic<bool>* flag) { stop_ = flag; }   // gives up adding once this is true
     void remove(int i);
+    // A repeat is the same file twice running. One that comes back later in the list was put there on purpose.
+    int repeats() const;
+    int clearRepeats(unsigned keep = 0);         // of each run, keeps this track if it's there, else the first
     void move(int from, int to);
     void clear() { tracks_.clear(); name_.clear(); }
     const std::string& name() const { return name_; }   // what the list calls itself, if it does

@@ -11,7 +11,18 @@ there's room.
 kWomo runs on its own, on any desktop. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.3.0).** It has its first module. Skins and the welcome aren't in it yet.
+**This is an early build (0.4.0).** It has its first module. Skins and the welcome aren't in it yet.
+
+## Install
+
+On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releases page. Then, in the folder it landed in:
+
+```bash
+sudo apt update
+sudo apt install ./kwomo_0.4.0_debian13_amd64.deb
+```
+
+It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your menu. To remove it: `sudo apt remove kwomo`.
 
 ## Build
 
@@ -31,6 +42,9 @@ To put it in your menu, with its icon:
 cmake -S . -B build -DCMAKE_INSTALL_PREFIX=$HOME/.local
 cmake --build build -j && cmake --install build
 ```
+
+To make a `.deb` of your own, install `dpkg-dev` as well and run `sh packaging/deb.sh`. It fits the Debian or Ubuntu release you
+run it on.
 
 `ctest --test-dir build` runs the tests. `./build/kwomo_tests ~/Music` also checks every track in a folder.
 
@@ -63,11 +77,19 @@ last list. Drag tracks to reorder them.
 | Alt+Up, Alt+Down, Delete | Move or remove it |
 | + and - | Volume |
 | F | Fold the playlist away |
+| J or Ctrl+F | Find a song. Enter plays it, Escape goes back to the whole list |
+| Ctrl+Z | Put back what you last removed or cleared |
 | Ctrl+O, Ctrl+S, Ctrl+Q | Add files, save the list, quit |
 | Tab | Step through the buttons |
 
 Plays MP3, FLAC and WAV by itself, and shows the artist and title from their tags. Reads XSPF, M3U and M3U8 playlists. Saves XSPF,
 or M3U8 if you give the file that ending. Files beside a playlist are named relative to it, so you can move them together.
+
+**Find** looks for every word you type in the artist, title, album and file name. You don't need the accents: `bjork joga` finds
+Björk's Jóga.
+
+**Clear repeats** appears when the same file is listed twice in a row, and leaves one. A song that comes back later in the list is
+left alone, and so are two different files of the same song.
 
 ## How it's put together
 
@@ -79,6 +101,7 @@ or M3U8 if you give the file that ending. Files beside a playlist are named rela
 | `src/Engine` | Reads ahead on its own thread and joins the tracks. Knows nothing about windows |
 | `src/Tags` | Reads artist, title and album. Never writes to your music |
 | `src/Playlist` | The list, and the files that hold one |
+| `src/Find` | Searches the list |
 | `src/Canvas` | Draws boxes, icons and text, sharp at any screen density |
 | `src/App` | The window. `Look` in `App.h` holds the colours a skin will set |
 

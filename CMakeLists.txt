@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(kwomo VERSION 0.3.0 LANGUAGES C CXX)
+project(kwomo VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,7 +12,7 @@ find_package(SDL3 REQUIRED CONFIG)
 find_package(Threads REQUIRED)
 
 # Everything but the window. The tests use only this.
-add_library(kwomo_core STATIC src/Decoder.cpp src/Tags.cpp src/Playlist.cpp src/Engine.cpp src/Modules.cpp)
+add_library(kwomo_core STATIC src/Decoder.cpp src/Tags.cpp src/Playlist.cpp src/Engine.cpp src/Modules.cpp src/Find.cpp)
 target_include_directories(kwomo_core PUBLIC src)
 target_compile_definitions(kwomo_core PRIVATE KWOMO_MODULE_DIR="${CMAKE_INSTALL_PREFIX}/lib/kwomo/modules")
 target_include_directories(kwomo_core SYSTEM PRIVATE third_party)
@@ -48,6 +48,8 @@ if(KWOMO_FFMPEG)
             CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
         target_link_libraries(kwomo-ffmpeg PRIVATE PkgConfig::FFMPEG)
         install(TARGETS kwomo-ffmpeg DESTINATION lib/kwomo/modules)
+    elseif(KWOMO_REQUIRE_FFMPEG)
+        message(FATAL_ERROR "The FFmpeg module needs libavformat-dev, libavcodec-dev, libavutil-dev and pkg-config.")
     else()
         message(STATUS "No FFmpeg module: M4A, Ogg, Opus and WMA won't play. It needs libavformat-dev, libavcodec-dev and libavutil-dev.")
     endif()
@@ -73,3 +75,27 @@ if(UNIX AND NOT APPLE AND NOT HAIKU)
     endforeach()
     # No scalable one: some menus would shrink the big drawing, and it turns to mud when small.
 endif()
+
+# A Debian package. packaging/deb.sh builds one the way it should be built.
+if(UNIX AND NOT APPLE AND NOT HAIKU)
+    install(FILES LICENSE DESTINATION share/doc/kwomo RENAME copyright)
+    install(FILES assets/OFL.txt DESTINATION share/doc/kwomo)
+endif()
+set(CPACK_PACKAGE_NAME kwomo)
+set(CPACK_PACKAGE_VENDOR "Uncle Tallest Productions")
+set(CPACK_PACKAGE_CONTACT "Jerry Jackson <tallest@uncletallest-productions.org>")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "small, quick audio player")
+set(CPACK_DEBIAN_PACKAGE_DESCRIPTION
+"Plays files and playlists with no gap between tracks, and shows less the
+smaller you make it. Plays MP3, FLAC and WAV, and through FFmpeg also M4A,
+Ogg, Opus, WMA and more. Other sound modules can be added.")
+set(CPACK_STRIP_FILES ON)
+set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_SECTION sound)
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)           # works out which SDL3 and FFmpeg it was built against
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS zenity)       # shows the Add and Save windows where the desktop doesn't
+if(NOT CPACK_DEBIAN_PACKAGE_RELEASE)
+    set(CPACK_DEBIAN_PACKAGE_RELEASE 1)
+endif()
+include(CPack)

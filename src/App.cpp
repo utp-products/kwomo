@@ -1,5 +1,6 @@
 #include "App.h"
 
+#include "Find.h"
 #include "Modules.h"
 #include "Tags.h"
 
@@ -91,7 +92,7 @@ App::~App() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.3.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.4.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
@@ -211,6 +212,7 @@ void App::draw() {
         c.end();
     }
     reveal_ = false;
+    listen();
 }
 
 void App::drawMain() {
@@ -316,21 +318,50 @@ void App::drawDisplay(Canvas& c, Box b) {
 
 void App::drawList(View& v, Box b) {
     Canvas& c = *v.canvas;
+    if (finding_) {
+        const Box box{b.x, b.y, b.w, kFoot};
+        c.fill(box, look_.panel);
+        c.frame(box, typing_ ? look_.text : look_.line, typing_ ? 2 : 1);
+        const float cw = 26;
+        const std::string count = words_.empty() ? "" : found_.empty() ? "nothing" : std::to_string(found_.size()) + " found";
+        const float nw = count.empty() ? 0 : c.textWidth(count, 13, Face::Sans) + 10;
+        const Box in{box.x + 8, box.y, box.w - 16 - cw - nw, box.h};
+        v.hot.push_back({Hot::Button, {box.x, box.y, box.w - cw, box.h}, Words, [this] { typing_ = true; }, {}, -1});
+        // Show the end of what's typed when it's longer than the box.
+        std::string shown = words_;
+        while (c.textWidth(shown, 14, Face::Sans) > in.w - 6 && !shown.empty()) {
+            size_t n = 1;
+            while (n < shown.size() && (static_cast<unsigned char>(shown[n]) & 0xC0) == 0x80) ++n;
+            shown.erase(0, n);
+        }
+        if (words_.empty()) c.text("Artist, title, album or file", in, 14, look_.soft);
+        else c.text(shown, in, 14, look_.text);
+        if (typing_) c.fill({in.x + (words_.empty() ? -3 : c.textWidth(shown, 14, Face::Sans) + 1), box.y + 6, 2, box.h - 12}, look_.accent);
+        c.text(count, {in.x, box.y, box.w - 16 - cw, box.h}, 13, look_.soft, Face::Sans, Canvas::Right);
+        const Box x{box.x + box.w - cw, box.y, cw, box.h};
+        c.text("x", x, 15, x.has(v.mx, v.my) ? look_.text : look_.soft, Face::Sans, Canvas::Centre);
+        v.hot.push_back({Hot::Button, x, Find, [this] { closeFind(); }, {}, -1});
+        b.y += kFoot + kGap;
+        b.h -= kFoot + kGap;
+    }
     const Box rows{b.x, b.y, b.w, b.h - kFoot - kGap};
     v.list = rows;
     c.fill(rows, look_.panel);
     const Box in{rows.x + 1, rows.y + 1, rows.w - 2, rows.h - 2};
-    const float all = static_cast<float>(list_.size()) * kRow;
+    const int count = this->rows(), playing = rowOf(current_);
+    const float all = static_cast<float>(count) * kRow;
     const bool bar = all > in.h;
-    if (reveal_ && current_ >= 0) {
-        const float t = static_cast<float>(current_) * kRow;
+    if (reveal_ && playing >= 0) {
+        const float t = static_cast<float>(playing) * kRow;
         if (t < scroll_ || t + kRow > scroll_ + in.h) scroll_ = t - (in.h - kRow) / 2;
     }
     scroll_ = std::clamp(scroll_, 0.0f, std::max(0.0f, all - in.h));
     c.clip(in);
     if (list_.empty()) c.text("Drop files or folders here, or press Add", in, 14, look_.soft, Face::Sans, Canvas::Centre);
-    for (int i = static_cast<int>(scroll_ / kRow); i < list_.size(); ++i) {
-        const Box r{in.x, in.y + static_cast<float>(i) * kRow - scroll_, in.w - (bar ? 8 : 0), kRow};
+    else if (!count) c.text("Nothing here by that name", in, 14, look_.soft, Face::Sans, Canvas::Centre);
+    for (int row = static_cast<int>(scroll_ / kRow); row < count; ++row) {
+        const int i = trackAt(row);
+        const Box r{in.x, in.y + static_cast<float>(row) * kRow - scroll_, in.w - (bar ? 8 : 0), kRow};
         if (r.y > in.y + in.h) break;
         const Track& t = list_.at(i);
         const bool on = i == current_;
@@ -360,9 +391,16 @@ void App::drawList(View& v, Box b) {
     button(v, Add, {x, y, 50, kFoot}, "Add", [this] { askOpen(); });
     x += 54;
     if (!tight) { button(v, Save, {x, y, 54, kFoot}, "Save", [this] { askSave(); }); x += 58; }
+    if (!tight && !finding_ && !list_.empty()) { button(v, Find, {x, y, 50, kFoot}, "Find", [this] { openFind(); }); x += 54; }
     const float pw = popped_.canvas ? 76 : 70;
     button(v, Pop, {right - pw, y, pw, kFoot}, popped_.canvas ? "Put back" : "Pop out", [this] { popOut(!popped_.canvas); });
     right -= pw + 8;
+    if (repeats_ && !finding_ && b.w >= 500) {
+        const std::string label = "Clear " + std::to_string(repeats_) + (repeats_ == 1 ? " repeat" : " repeats");
+        const float rw = c.textWidth(label, 13, Face::Sans) + 20;
+        button(v, Repeats, {right - rw + 4, y, rw, kFoot}, label, [this] { clearRepeats(); });
+        right -= rw + 4;
+    }
     std::string foot = note_;
     if (foot.empty() && !list_.empty()) {
         foot = std::to_string(list_.size()) + (list_.size() == 1 ? " track" : " tracks");
@@ -416,7 +454,10 @@ void App::handle(const SDL_Event& e) {
                 say("None of these files are there. Is the drive plugged in?");
             break;
         case End: break;
-        case Looked: look(); break;                     // in case the list grew meanwhile
+        case Looked:
+            if (finding_) found_ = find(list_, words_);  // by the names that have come in since
+            look();                                      // in case the list grew meanwhile
+            break;
         case Tagged:
             if (i >= 0 && !t->files[0].empty()) {
                 Track& k = list_.at(i);
@@ -431,6 +472,7 @@ void App::handle(const SDL_Event& e) {
             adder_.join();
             adding_ = false;
             const bool first = list_.empty();
+            if (!t->list.empty()) canUndo_ = false;
             const int n = list_.add(std::move(t->list));
             listChanged();
             say(!t->text.empty() ? "Can't find anything to play in " + t->text : "Added " + std::to_string(n) + (n == 1 ? " track" : " tracks"));
@@ -450,6 +492,7 @@ void App::handle(const SDL_Event& e) {
         if (popped_.canvas && e.window.windowID == popped_.canvas->id()) popOut(false);
         else quit_ = true;
         break;
+    case SDL_EVENT_TEXT_INPUT: if (typing_) type(e.text.text); break;
     case SDL_EVENT_KEY_DOWN: if (View* v = viewOf(e.key.windowID)) key(*v, e.key); break;
     case SDL_EVENT_MOUSE_MOTION: if (View* v = viewOf(e.motion.windowID)) mouse(*v, e); break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -480,8 +523,10 @@ void App::mouse(View& v, const SDL_Event& e) {
     if (move) {
         if (!held_ || heldIn_ != &v) return;
         if (dragRow_ >= 0) {
+            if (finding_) return;                // the neighbours aren't really neighbours
             for (const Hot& h : v.hot)
                 if (h.kind == Hot::Row && h.row != dragRow_ && h.box.has(v.mx, v.my)) {
+                    canUndo_ = false;
                     list_.move(dragRow_, h.row);
                     selected_ = dragRow_ = h.row;
                     clickRow_ = -1;
@@ -497,6 +542,7 @@ void App::mouse(View& v, const SDL_Event& e) {
 
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
         v.focus = None;
+        typing_ = false;
         for (const Hot& h : v.hot) {
             if (!h.box.has(v.mx, v.my)) continue;
             held_ = h.name;
@@ -530,6 +576,25 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
     for (const Hot& h : v.hot) if (v.focus && h.name == v.focus) { on = &h; break; }
     const float nudge = k.key == SDLK_LEFT ? -1.0f : 1.0f;
 
+    if (typing_ && !ctrl) switch (k.key) {       // letters arrive on their own; these are the keys that aren't letters
+    case SDLK_BACKSPACE:
+        while (!words_.empty() && (static_cast<unsigned char>(words_.back()) & 0xC0) == 0x80) words_.pop_back();
+        if (!words_.empty()) words_.pop_back();
+        findAgain();
+        return;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER: if (!found_.empty()) { playAt(selected_); closeFind(); } return;
+    case SDLK_TAB: typing_ = false; v.focus = List; return;
+    case SDLK_ESCAPE:
+    case SDLK_UP: case SDLK_DOWN: case SDLK_PAGEUP: case SDLK_PAGEDOWN:
+    case SDLK_MEDIA_PLAY_PAUSE: case SDLK_MEDIA_PLAY: case SDLK_MEDIA_PAUSE: case SDLK_MEDIA_NEXT_TRACK: case SDLK_MEDIA_PREVIOUS_TRACK: break;
+    default: return;
+    }
+    if (typing_ && ctrl) {
+        if (k.key == SDLK_V) { if (char* s = SDL_GetClipboardText()) { type(s); SDL_free(s); } return; }
+        if (k.key == SDLK_BACKSPACE || k.key == SDLK_U) { words_.clear(); findAgain(); return; }
+    }
+
     switch (k.key) {
     case SDLK_TAB: {
         std::vector<int> names;
@@ -550,19 +615,19 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
         if (on && on->kind == Hot::Button) { const auto press = on->press; if (!k.repeat) press(); }
         else playAt(selected_);
         return;
-    case SDLK_ESCAPE: v.focus = None; return;
+    case SDLK_ESCAPE: v.focus = None; if (finding_) closeFind(); return;
     case SDLK_LEFT:
     case SDLK_RIGHT:
         if (ctrl) step(static_cast<int>(nudge));
         else if (v.focus == Volume) setVolume(volume_ + nudge * 0.05f);
         else if (now_.id) engine_->seek(std::max(0.0, now_.seconds + static_cast<double>(nudge) * (shift ? 30 : 5)));
         return;
-    case SDLK_UP: alt ? moveSelected(-1) : select(selected_ - 1); reveal_ = false; return;
-    case SDLK_DOWN: alt ? moveSelected(1) : select(selected_ + 1); reveal_ = false; return;
-    case SDLK_PAGEUP: select(selected_ - 10); return;
-    case SDLK_PAGEDOWN: select(selected_ + 10); return;
-    case SDLK_HOME: select(0); return;
-    case SDLK_END: select(list_.size() - 1); return;
+    case SDLK_UP: alt ? moveSelected(-1) : selectRow(rowOf(selected_) - 1); reveal_ = false; return;
+    case SDLK_DOWN: alt ? moveSelected(1) : selectRow(rowOf(selected_) + 1); reveal_ = false; return;
+    case SDLK_PAGEUP: selectRow(rowOf(selected_) - 10); return;
+    case SDLK_PAGEDOWN: selectRow(rowOf(selected_) + 10); return;
+    case SDLK_HOME: selectRow(0); return;
+    case SDLK_END: selectRow(rows() - 1); return;
     case SDLK_DELETE: removeSelected(); return;
     case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS: setVolume(volume_ + 0.05f); return;
     case SDLK_MINUS: case SDLK_KP_MINUS: setVolume(volume_ - 0.05f); return;
@@ -572,7 +637,9 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
     case SDLK_O: if (ctrl) askOpen(); return;
     case SDLK_S: if (ctrl) askSave(); return;
     case SDLK_Q: if (ctrl) quit_ = true; return;
-    case SDLK_F: if (!ctrl && !popped_.canvas) fold(!folded_); return;
+    case SDLK_F: if (ctrl) openFind(); else if (!popped_.canvas) fold(!folded_); return;
+    case SDLK_J: if (!ctrl) openFind(); return;      // Winamp's "jump to file"
+    case SDLK_Z: if (ctrl) undo(); return;
     default: return;
     }
 }
@@ -585,8 +652,93 @@ void App::listChanged() {
     engine_->setQueue(std::move(q));
     current_ = now_.id ? list_.find(now_.id) : -1;
     selected_ = std::clamp(selected_, 0, std::max(0, list_.size() - 1));
+    repeats_ = list_.repeats();
+    if (finding_) found_ = find(list_, words_);
     dirty_ = true;
     look();
+}
+
+int App::rowOf(int track) const {
+    if (!finding_) return track;
+    const auto at = std::lower_bound(found_.begin(), found_.end(), track);
+    return at != found_.end() && *at == track ? static_cast<int>(at - found_.begin()) : -1;
+}
+
+void App::selectRow(int row) {
+    if (rows()) select(trackAt(std::clamp(row, 0, rows() - 1)));
+}
+
+void App::openFind() {
+    if (list_.empty()) return;
+    if (folded_ && !popped_.canvas) fold(false);
+    typing_ = true;
+    if (finding_) return;
+    const int was = selected_;
+    finding_ = true;
+    words_.clear();
+    findAgain();
+    selected_ = from_ = current_ >= 0 ? current_ : was;
+    reveal_ = true;
+}
+
+void App::closeFind() {
+    if (found_.empty()) selected_ = from_;
+    finding_ = typing_ = false;
+    words_.clear();
+    found_.clear();
+    select(selected_);                           // the whole list again, still showing the one you were on
+    dirty_ = true;
+}
+
+void App::findAgain() {
+    found_ = find(list_, words_);
+    scroll_ = 0;
+    if (!found_.empty()) selected_ = found_.front();
+    dirty_ = true;
+}
+
+void App::type(const std::string& s) {
+    for (const char c : s) {
+        if (words_.size() >= 200) break;
+        if (static_cast<unsigned char>(c) >= 32 && c != 127) words_ += c;
+        else if (!words_.empty() && words_.back() != ' ') words_ += ' ';           // a pasted line break
+    }
+    while (words_.size() >= 200 && (static_cast<unsigned char>(words_.back()) & 0x80)) words_.pop_back();   // no half letters
+    findAgain();
+}
+
+// Letters are only asked for while the box wants them: on a phone or tablet that's what brings up the keyboard.
+void App::listen() {
+    for (const View* v : {&main_, &popped_}) {
+        if (!v->canvas) continue;
+        SDL_Window* w = v->canvas->window();
+        if (typing_ && !SDL_TextInputActive(w)) SDL_StartTextInput(w);
+        if (!typing_ && SDL_TextInputActive(w)) SDL_StopTextInput(w);
+    }
+}
+
+void App::keepForUndo() {
+    before_ = list_;
+    canUndo_ = true;
+}
+
+void App::undo() {
+    if (!canUndo_) { say("Nothing to undo"); return; }
+    canUndo_ = false;
+    list_ = std::move(before_);
+    before_ = {};
+    listChanged();
+    say("Put back");
+}
+
+void App::clearRepeats() {
+    if (!repeats_) { say("No song is listed twice in a row"); return; }
+    keepForUndo();
+    const unsigned on = selected_ < list_.size() ? list_.at(selected_).id : 0;
+    const int n = list_.clearRepeats(now_.id);
+    if (const int i = list_.find(on); i >= 0) selected_ = i;
+    listChanged();
+    say("Cleared " + std::to_string(n) + ". Ctrl+Z puts " + (n == 1 ? "it" : "them") + " back");
 }
 
 // Finds out, in the background, what each new track is called and how long it is.
@@ -689,14 +841,15 @@ void App::step(int by) {
 void App::select(int i) {
     selected_ = std::clamp(i, 0, std::max(0, list_.size() - 1));
     const View& v = popped_.canvas ? popped_ : main_;
-    const float t = static_cast<float>(selected_) * kRow, h = v.list.h - 2;
+    const float t = static_cast<float>(std::max(0, rowOf(selected_))) * kRow, h = v.list.h - 2;
     if (t < scroll_) scroll_ = t;
     else if (h > 0 && t + kRow > scroll_ + h) scroll_ = t + kRow - h;
     if (!list_.empty() && !list_.at(selected_).trouble.empty()) say("Won't play: " + list_.at(selected_).trouble);
 }
 
 void App::removeSelected() {
-    if (list_.empty()) return;
+    if (list_.empty() || rowOf(selected_) < 0) return;
+    keepForUndo();
     const bool playing = selected_ == current_ && now_.state == Now::Playing, was = selected_ == current_;
     const int i = selected_;
     list_.remove(i);
@@ -707,7 +860,8 @@ void App::removeSelected() {
 
 void App::moveSelected(int by) {
     const int to = selected_ + by;
-    if (to < 0 || to >= list_.size()) return;
+    if (finding_ || to < 0 || to >= list_.size()) return;
+    canUndo_ = false;
     list_.move(selected_, to);
     listChanged();
     select(to);
