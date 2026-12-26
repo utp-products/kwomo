@@ -26,6 +26,16 @@ namespace {
 
 template <class Origin> int whence(Origin o) { return o == 0 ? SEEK_SET : o == 1 ? SEEK_CUR : SEEK_END; }
 
+// Where the file really begins, after any ID3 tags stuck on the front. Leaves the file there.
+int64_t afterTags(File& f) {
+    int64_t at = 0;
+    unsigned char h[10];
+    while (f.seek(at) && f.read(h, sizeof h) == sizeof h && !std::memcmp(h, "ID3", 3))
+        at += 10 + ((h[6] & 127) << 21 | (h[7] & 127) << 14 | (h[8] & 127) << 7 | (h[9] & 127)) + (h[5] & 0x10 ? 10 : 0);
+    f.seek(at);
+    return at;
+}
+
 class Base : public Decoder {
 public:
     const Format& format() const override { return format_; }
@@ -105,11 +115,21 @@ public:
     ~Flac() override { if (d_) drflac_close(d_); }
     bool open(const std::string& path) {
         if (!file_.open(path)) return false;
+        // dr_flac steps over a tag on the front, then forgets it did and looks for the music in the wrong place. So it gets the
+        // file from after the tag, as if that were all there is.
+        begins_ = afterTags(file_);
         d_ = drflac_open(
-            [](void* u, void* out, size_t n) { return static_cast<File*>(u)->read(out, n); },
-            [](void* u, int o, drflac_seek_origin w) -> drflac_bool32 { return static_cast<File*>(u)->seek(o, whence(w)); },
-            [](void* u, drflac_int64* c) -> drflac_bool32 { *c = static_cast<File*>(u)->tell(); return *c >= 0; },
-            &file_, nullptr);
+            [](void* u, void* out, size_t n) { return static_cast<Flac*>(u)->file_.read(out, n); },
+            [](void* u, int o, drflac_seek_origin w) -> drflac_bool32 {
+                Flac& me = *static_cast<Flac*>(u);
+                return me.file_.seek(o + (whence(w) == SEEK_SET ? me.begins_ : 0), whence(w));
+            },
+            [](void* u, drflac_int64* c) -> drflac_bool32 {
+                Flac& me = *static_cast<Flac*>(u);
+                *c = me.file_.tell() - me.begins_;
+                return *c >= 0;
+            },
+            this, nullptr);
         if (!d_) return false;
         format_ = {"FLAC", static_cast<int>(d_->sampleRate), d_->channels, d_->bitsPerSample, d_->totalPCMFrameCount};
         return true;
@@ -132,6 +152,7 @@ public:
         return ok;
     }
 private:
+    int64_t begins_ = 0;
     uint64_t mark_ = 0, span_ = 0;
     int kbps_ = 0;
     drflac* d_ = nullptr;
@@ -236,15 +257,16 @@ std::unique_ptr<Decoder> openDecoder(const std::string& path, std::string& why) 
     }
     unsigned char head[12] = {};
     const size_t got = probe.read(head, sizeof head);
+    unsigned char then[4] = {};                  // some taggers put an ID3 tag on the front of a FLAC file
+    const bool flac = afterTags(probe) >= 0 && probe.read(then, sizeof then) == sizeof then && !std::memcmp(then, "fLaC", 4);
     std::unique_ptr<Decoder> d;
-    if (got >= 4 && !std::memcmp(head, "fLaC", 4)) {
+    if (flac) {
         d = attempt<Flac>(path);
     } else if (got == 12 && (!std::memcmp(head, "RIFF", 4) || !std::memcmp(head, "RF64", 4)) && !std::memcmp(head + 8, "WAVE", 4)) {
         d = attempt<Wav>(path);
     } else if ((got >= 3 && !std::memcmp(head, "ID3", 3)) || (got >= 2 && head[0] == 0xFF && (head[1] & 0xE0) == 0xE0)
                || extension(path) == "mp3") {
         d = attempt<Mp3>(path);
-        if (!d) d = attempt<Flac>(path);      // FLAC with an ID3 tag stuck on the front
     } else {
         why = "not a kind of file kWomo plays";
         return askModules(path, why);

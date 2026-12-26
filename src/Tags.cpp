@@ -207,8 +207,14 @@ Tags readTags(const std::string& path) {
             g->title[sizeof g->title - 1] = g->artist[sizeof g->artist - 1] = g->album[sizeof g->album - 1] = 0;
             return {g->title, g->artist, g->album};
         }
-    if (n >= 4 && !std::memcmp(h, "fLaC", 4)) { t = {}; f.seek(at + 4); flac(f, t); }
-    else if (n == 12 && !front && !std::memcmp(h + 8, "WAVE", 4)) wav(f, t);
+    if (n >= 4 && !std::memcmp(h, "fLaC", 4)) {
+        Tags own;                                // its own tags come first; an ID3 tag on the front fills any gaps
+        f.seek(at + 4);
+        flac(f, own);
+        if (!own.title.empty()) t.title = own.title;
+        if (!own.artist.empty()) t.artist = own.artist;
+        if (!own.album.empty()) t.album = own.album;
+    } else if (n == 12 && !front && !std::memcmp(h + 8, "WAVE", 4)) wav(f, t);
     else if (t.title.empty() || t.artist.empty()) id3v1(f, t);
     return t;
 }

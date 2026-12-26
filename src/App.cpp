@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 namespace kwomo {
 namespace {
 
-constexpr float kPad = 8, kGap = 6, kRow = 26, kFoot = 28, kButton = 32, kSeek = 16;
+constexpr float kPad = 8, kGap = 6, kRow = 26, kFoot = 28, kButton = 32, kSeek = 16, kBar = 12;
 constexpr int kLeast = 190;                      // narrowest useful window
 
 // The smaller the window, the less the display says.
@@ -109,7 +109,7 @@ static bool startAudio() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.5.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.5.1", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
@@ -403,7 +403,7 @@ void App::drawList(View& v, Box b) {
     else if (!count) c.text("Nothing here by that name", in, 14, look_.soft, Face::Sans, Canvas::Centre);
     for (int row = static_cast<int>(scroll_ / kRow); row < count; ++row) {
         const int i = trackAt(row);
-        const Box r{in.x, in.y + static_cast<float>(row) * kRow - scroll_, in.w - (bar ? 8 : 0), kRow};
+        const Box r{in.x, in.y + static_cast<float>(row) * kRow - scroll_, in.w - (bar ? kBar : 0), kRow};
         if (r.y > in.y + in.h) break;
         const Track& t = list_.at(i);
         const bool on = i == current_;
@@ -423,7 +423,15 @@ void App::drawList(View& v, Box b) {
     c.unclip();
     if (bar) {
         const float size = std::max(24.0f, in.h * in.h / all), at = scroll_ / (all - in.h) * (in.h - size);
-        c.fill({in.x + in.w - 6, in.y + at, 5, size}, look_.line);
+        const Box lane{in.x + in.w - kBar, in.y, kBar, in.h};
+        const bool lit = held_ == Scroll || (!held_ && lane.has(v.mx, v.my));
+        c.fill({lane.x + 2, in.y + at, kBar - 3, size}, lit ? look_.accent : look_.line);
+        // Take hold of it anywhere on the grip; press beside the grip and it comes to you.
+        v.hot.push_back({Hot::Bar, lane, Scroll, {}, [this, &v, lane, size, at, room = all - in.h](float) {
+            if (held_ != Scroll) grip_ = v.my >= lane.y + at && v.my < lane.y + at + size ? v.my - lane.y - at : size / 2;
+            scroll_ = std::clamp((v.my - lane.y - grip_) / std::max(1.0f, lane.h - size), 0.0f, 1.0f) * room;
+            reveal_ = false;
+        }, -1});
     }
     c.frame(rows, v.focus == List ? look_.text : look_.line);
 
@@ -594,7 +602,11 @@ void App::mouse(View& v, const SDL_Event& e) {
                 }
             return;
         }
-        for (const Hot& h : v.hot) if (h.name == held_ && h.kind == Hot::Slider) { slideTo(h); break; }
+        for (const Hot& h : v.hot) {
+            if (h.name != held_ || (h.kind != Hot::Slider && h.kind != Hot::Bar)) continue;
+            h.kind == Hot::Bar ? h.slide(0) : slideTo(h);
+            break;
+        }
         return;
     }
     if (e.button.button != SDL_BUTTON_LEFT) return;
@@ -604,6 +616,7 @@ void App::mouse(View& v, const SDL_Event& e) {
         typing_ = false;
         for (const Hot& h : v.hot) {
             if (!h.box.has(v.mx, v.my)) continue;
+            if (h.kind == Hot::Bar) h.slide(0);      // before it counts as held
             held_ = h.name;
             heldIn_ = &v;
             if (h.kind == Hot::Slider) slideTo(h);
@@ -657,7 +670,7 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
     switch (k.key) {
     case SDLK_TAB: {
         std::vector<int> names;
-        for (const Hot& h : v.hot) if (std::find(names.begin(), names.end(), h.name) == names.end()) names.push_back(h.name);
+        for (const Hot& h : v.hot) if (h.kind != Hot::Bar && std::find(names.begin(), names.end(), h.name) == names.end()) names.push_back(h.name);
         if (names.empty()) return;
         const auto at = std::find(names.begin(), names.end(), v.focus);
         const size_t n = names.size();

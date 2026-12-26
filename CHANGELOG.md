@@ -2,9 +2,17 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
-## Next
+## 0.5.1
 
+**Fixed**
+
+- FLAC files with an ID3 tag on the front could start minutes in. They now start at the beginning. The files themselves were
+  always fine.
 - No more stray PipeWire messages in the terminal on computers where PipeWire isn't running.
+
+**New**
+
+- You can drag the scrollbar.
 
 ## 0.5.0
 

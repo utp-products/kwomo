@@ -9,7 +9,7 @@
 int main(int argc, char** argv) {
     std::vector<std::string> files;
     for (int i = 1; i < argc; ++i) {
-        if (!std::strcmp(argv[i], "--version")) { std::puts("kWomo 0.5.0"); return 0; }
+        if (!std::strcmp(argv[i], "--version")) { std::puts("kWomo 0.5.1"); return 0; }
         if (!std::strcmp(argv[i], "--modules")) {
             for (const kwomo::Module& m : kwomo::modules())
                 std::printf("%s: %s\n    %s\n", m.name.c_str(), m.trouble.empty() ? m.about.c_str() : ("didn't load: " + m.trouble).c_str(), m.file.c_str());

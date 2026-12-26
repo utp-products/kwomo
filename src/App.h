@@ -32,7 +32,7 @@ public:
 private:
     // A thing you can press. Built afresh each time a window is drawn.
     struct Hot {
-        enum Kind { Button, Slider, Row } kind;
+        enum Kind { Button, Slider, Row, Bar } kind;
         Box box;
         int name;                                // which control it is, so focus survives a redraw
         std::function<void()> press;
@@ -46,7 +46,7 @@ private:
         int focus = 0;                           // the control's name, or 0
         float mx = -1, my = -1;
     };
-    enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List, Find, Words, Repeats, Shuffle, Loop, Open, Clear };
+    enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List, Find, Words, Repeats, Shuffle, Loop, Open, Clear, Scroll };
 
     void draw();
     void drawMain();
@@ -122,6 +122,7 @@ private:
     Playlist before_;                            // the list as it was, for one step back
     bool canUndo_ = false;
     float scroll_ = 0;
+    float grip_ = 0;                             // where on the scrollbar the mouse took hold
     float volume_ = 0.8f, seekTo_ = -1;
     bool folded_ = false, quit_ = false, dirty_ = true, remember_ = false, reveal_ = false;
     bool whole_ = false;                         // named a whole list or folder to start with

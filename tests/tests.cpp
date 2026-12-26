@@ -41,6 +41,37 @@ static std::string tone(const fs::path& p, int rate, int channels, int frames, i
     return p.string();
 }
 
+// A plain FLAC file whose samples count up, so any one of them says where it came from.
+static std::string flacRamp(int blocks) {
+    const auto be = [](std::string& s, uint64_t v, int bytes) { while (bytes--) s += static_cast<char>(v >> (8 * bytes)); };
+    const auto crc = [](const std::string& s, unsigned poly, int bits) {
+        unsigned c = 0;
+        for (const unsigned char b : s) {
+            c ^= static_cast<unsigned>(b) << (bits - 8);
+            for (int i = 0; i < 8; ++i) c = (c & 1u << (bits - 1) ? c << 1 ^ poly : c << 1) & ((1u << bits) - 1);
+        }
+        return c;
+    };
+    std::string out = "fLaC";
+    be(out, 34, 4);                              // the first header block, 34 bytes long
+    be(out, 4096, 2); be(out, 4096, 2); be(out, 0, 6);
+    be(out, 44100ull << 44 | 15ull << 36 | static_cast<uint64_t>(blocks) * 4096, 8);
+    out.append(16, '\0');
+    be(out, 0x81000008, 4);                      // and a last one, all padding: most files have more than one
+    out.append(8, '\0');
+    for (int b = 0; b < blocks; ++b) {
+        std::string f = "\xFF\xF8\xC9\x08";
+        if (b < 128) f += static_cast<char>(b);  // fewer than 2,048
+        else { f += static_cast<char>(0xC0 | b >> 6); f += static_cast<char>(0x80 | (b & 63)); }
+        f += static_cast<char>(crc(f, 0x07, 8));
+        f += '\x02';                             // stored as it is
+        for (int i = 0; i < 4096; ++i) be(f, static_cast<uint16_t>(b * 32 + i / 128), 2);
+        be(f, crc(f, 0x8005, 16), 2);
+        out += f;
+    }
+    return out;
+}
+
 struct Heard {
     std::vector<float> left;
     std::vector<unsigned> order;
@@ -210,6 +241,27 @@ int main(int argc, char** argv) {
         changed = false;
         h = listen(e, 10, [&](double t) { if (!changed && t > 0.3) { changed = true; e.setQueue({{1, a}, {4, b}}); } });
         check(h.order == std::vector<unsigned>{1, 4}, "a track added at the last minute is played");
+    }
+    {   // FLAC with an ID3 tag on the front, as some taggers leave it
+        const std::string music = flacRamp(100);
+        std::string tag("ID3\x03\0\0\0\0\x08\0", 10);     // 1,024 bytes
+        tag += std::string("TIT2\0\0\0\x05\0\0\0Song", 15);
+        tag.resize(10 + 1024);
+        std::string wide("ID3\x03\0\0\0\x12\0\0", 10);     // and one big enough for a picture
+        wide.resize(10 + (0x12 << 14));
+        // dr_flac on its own reads these four bytes of the tag as "the music starts 393,216 bytes on".
+        for (std::string* t : {&tag, &wide}) t->replace(42, 4, "\x81\x06\0\0", 4);
+        const std::pair<const char*, std::string> kinds[] = {{"plain.flac", ""}, {"tagged.flac", tag}, {"pictured.flac", wide}, {"twice.flac", tag + wide}, {"tagged.mp3", tag}};
+        for (const auto& [name, front] : kinds) {
+            std::ofstream(dir / name, std::ios::binary) << front << music;
+            std::string why;
+            const auto d = openDecoder((dir / name).string(), why);
+            std::vector<float> s(4096 * 100 + 10);
+            const uint64_t n = d ? d->read(s.data(), s.size()) : 0;
+            check(d && d->format().name == "FLAC" && n == 4096 * 100 && s[0] == 0 && std::lround(s[256] * 32768) == 2, std::string("starts at the start: ") + name);
+            check(d && d->seek(4096 * 50 + 1280) && d->read(s.data(), 1) == 1 && std::lround(s[0] * 32768) == 50 * 32 + 10, std::string("and jumps to the right place: ") + name);
+        }
+        check(readTags((dir / "tagged.flac").string()).title == "Song", "and gives its title when the file has none of its own");
     }
     {   // repeating
         const std::string a = tone(dir / "r1.wav", 44100, 2, 22050), b = tone(dir / "r2.wav", 44100, 2, 22050, 22050), gone = (dir / "nowhere.wav").string();
