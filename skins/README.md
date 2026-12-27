@@ -61,6 +61,7 @@ gear       = needles
 
 ## Share it
 
-Send someone the file; it goes in their `skins` folder. To have it come with kWomo, open a
+Send someone the file; it goes in their `skins` folder. To have it on our [list](../SKINS-AND-MODULES.md),
+[tell us about it](https://github.com/utp-products/kwomo/issues/new?template=4-a-module.yml). To have it come with kWomo, open a
 [pull request](../CONTRIBUTING.md#pull-requests) that adds the file here and a picture to `pictures/`. Name it for the kind of thing it is, not a brand, and draw on your own ideas, not someone's faceplate. Text needs to
 be easy to read: a contrast of 4.5 to 1 or better.

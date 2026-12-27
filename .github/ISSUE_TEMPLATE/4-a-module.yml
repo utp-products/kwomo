@@ -1,0 +1,65 @@
+name: Share a skin or module
+description: You made one, and you'd like people to know about it.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We'd love to see it. We keep a [list of skins and modules](https://github.com/utp-products/kwomo/blob/main/SKINS-AND-MODULES.md). Being on it means we've seen yours. It doesn't mean we've fully tested it to be sure it does what it says it does, and does nothing more than that. It isn't vetted unless it comes with kWomo.
+        Closed doesn't always mean no. We'll leave a note saying what happened.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Is it a skin or a module?
+      options:
+        - Skin
+        - Module
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: What's it called?
+    validations:
+      required: true
+  - type: input
+    id: author
+    attributes:
+      label: Who made it?
+      description: The name you'd like on the list. It can be your GitHub name. If someone else made it, please ask them first.
+    validations:
+      required: true
+  - type: textarea
+    id: does
+    attributes:
+      label: What does it do?
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where does it live?
+      description: A link to the repository or page where people can get it and read the code.
+    validations:
+      required: true
+  - type: input
+    id: systems
+    attributes:
+      label: Which systems have you tried it on?
+      description: For a skin, the system you made it on is enough.
+      placeholder: Debian 13, Ubuntu 26.04
+    validations:
+      required: true
+  - type: textarea
+    id: sends
+    attributes:
+      label: What does it send, and where?
+      description: Anything that leaves the computer. If nothing does, say "Nothing". A skin sends nothing.
+    validations:
+      required: true
+  - type: checkboxes
+    id: vetting
+    attributes:
+      label: Before you post
+      options:
+        - label: Not vetted unless it comes with kWomo, even if it's on the list. I understand.
+          required: true

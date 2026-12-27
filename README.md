@@ -84,7 +84,7 @@ trust.
 <a href="skins/README.md"><img src="skins/pictures/needles.png" width="32%" alt="kWomo with a pair of VU meters"> <img src="skins/pictures/cassette-deck.png" width="32%" alt="kWomo with a cassette deck"> <img src="skins/pictures/cd-player.png" width="32%" alt="kWomo as an early CD player"></a>
 
 kWomo comes with twelve, seven of them with 70s and 80s audio gear in the display. **[See them all](skins/README.md)**, and how to make
-your own.
+your own. More, from us and from others, go on our [list of skins and modules](SKINS-AND-MODULES.md).
 
 Right-click anywhere but a song to choose; each one is tried on as you move over it. **T** steps through them.
 

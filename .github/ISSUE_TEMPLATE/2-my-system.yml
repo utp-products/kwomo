@@ -6,6 +6,7 @@ body:
       value: |
         Want kWomo on your system? We'd like to know. Have a quick look through the [open issues](https://github.com/utp-products/kwomo/issues) first. If yours is there, give it a thumbs up, and add a comment if you can test.
         We can't promise a date, or that every system will get a build, but someone who can test makes it much more likely.
+        Closed doesn't always mean no. We'll leave a note saying what happened.
   - type: input
     id: system
     attributes:

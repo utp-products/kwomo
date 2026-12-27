@@ -6,6 +6,7 @@ body:
       value: |
         Rough ideas are welcome. kWomo stays small and quick, so most new things become [modules](https://github.com/utp-products/kwomo/tree/main/modules), which you
         only get if you want them. You don't need to know whether yours would be one.
+        Closed doesn't always mean no. We'll leave a note saying what happened.
   - type: textarea
     id: want
     attributes:

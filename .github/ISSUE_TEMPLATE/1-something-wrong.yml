@@ -1,6 +1,10 @@
 name: Something's wrong
 description: kWomo skips, crashes, won't play a file, or does something you didn't expect.
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Closed doesn't always mean no. We'll leave a note saying what happened.
   - type: textarea
     id: what
     attributes:
@@ -50,6 +54,12 @@ body:
       label: What kind of file was it?
       description: For trouble with one song or playlist. Please don't attach music unless it's yours to share.
       placeholder: FLAC, 24-bit, 96 kHz
+  - type: input
+    id: modules
+    attributes:
+      label: Was a module turned on? Which one?
+      description: Leave it blank if you're not sure. If the module came from somewhere else, its author may want to hear about this too.
+      placeholder: Lyrics
   - type: textarea
     id: output
     attributes:
