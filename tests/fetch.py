@@ -62,15 +62,18 @@ def song(title, artist="Me", album="Mine", seconds=61.4, path="/none/x.mp3"):
     return {"path": path, "title": title, "artist": artist, "album": album, "seconds": seconds}
 
 
-def go(folder, songs, page=2):
+def go(folder, songs, page=2, change=None):
     """One round, with a kWomo that hands out short pages."""
-    slept, said = [], []
+    slept, said, names = [], [], []
 
     def tell(e):
         said.append(e)
         if e["do"] == "list":
             f.heard.put({"event": "track"})              # things it didn't ask about can come in between
-            f.heard.put({"event": "list", "from": e["from"], "of": len(songs), "songs": songs[e["from"]:e["from"] + page]})
+            if change and e["from"]:
+                songs[:] = change.pop()
+                names.append(0)
+            f.heard.put({"event": "list", "list": len(names), "from": e["from"], "of": len(songs), "songs": songs[e["from"]:e["from"] + page]})
     f = fetch.Fetcher(tell, slept.append)
     f.folder = folder
     f.agent = "kWomo/1 (x)"
@@ -123,6 +126,8 @@ with tempfile.TemporaryDirectory() as d:
         check("carried on", "stopped", "stops when it isn't welcome")
     except fetch.Refused:
         pass
+    go(d, [song("A1"), song("A2"), song("A3")], change=[[song("B1"), song("B2"), song("B3")]])
+    check(sorted({q["track_name"] for q in asked}), ["B1", "B2", "B3"], "starts again if the list changes on the way")
     check(go(d, [])[3][-1][0], "Nothing new to look up.", "an empty list")
 
 print("fetch-lyrics:", "failed" if fails else "passed")

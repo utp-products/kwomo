@@ -525,6 +525,17 @@ int main(int argc, char** argv) {
             if (good) for (const Json& s : j.get("songs")->list) good &= s.textOf("path") == l.at(static_cast<int>(heard++)).path && s.textOf("artist") == "Me";
         }
         check(good && heard == 1100, "the whole list, in pages");
+        Json k;
+        readJson(listLine(l, 0), j);
+        readJson(listLine(l, 500), k);
+        const std::string was = j.textOf("list");
+        check(!was.empty() && k.textOf("list") == was, "the pages say they're of the same list");
+        l.at(3).artist = "You";                  // more known about a song isn't another list
+        readJson(listLine(l, 0), j);
+        std::swap(l.at(0), l.at(1));
+        readJson(listLine(l, 0), k);
+        check(j.textOf("list") == was && k.textOf("list") != was, "and that it's another when the order changes");
+        std::swap(l.at(0), l.at(1));
         check(readJson(listLine(l, 5000), j) && j.get("songs")->list.empty() && readJson(listLine(l, -3), j) && j.get("from")->number == 0, "past either end of it");
         check(readJson(listLine(Playlist(), 0), j) && j.get("songs")->list.empty(), "an empty list");
         for (int i = 0; i < l.size(); ++i) l.at(i).title = std::string(20000, 'x');
@@ -552,6 +563,8 @@ int main(int argc, char** argv) {
         std::ofstream(dir / "mine" / "echo" / "module.txt") << "name = Mine\nrun = true\n";
         const auto found = findPrograms({all.u8string(), (dir / "nowhere").u8string()});
         check(found.size() == 9 && found[0].id == "blank" && found[0].name == "The blank" && !found[0].trouble.empty(), "finds modules by their folders");
+        std::ofstream(dir / "mine" / "echo" / "module.txt") << "name = Mine\nrun = true\nsends = your secrets\nreaches = example.org\n";
+        check(found[0].told().empty() && findPrograms({(dir / "mine").u8string()})[0].told() == "your secrets > example.org", "what a module says it sends");
         const auto mine = findPrograms({(dir / "mine").u8string(), all.u8string()});
         check(mine.size() == 9 && std::count_if(mine.begin(), mine.end(), [](const ProgramInfo& p) { return p.name == "Mine"; }) == 1
             && std::none_of(mine.begin(), mine.end(), [](const ProgramInfo& p) { return p.name == "The echo"; }), "yours come first");

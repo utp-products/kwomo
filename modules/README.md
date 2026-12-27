@@ -9,7 +9,8 @@ kWomo plays music by itself. A module adds something, and only if you want it. T
 Press **M**, or right-click anywhere but a song and choose **Modules...**, to turn one on or off. None is on until you say so, and
 kWomo remembers which you chose. Closing a module's window turns it off.
 
-A module can do anything a program you run can do, so only add ones you trust.
+A module can do anything a program you run can do, so only add ones you trust. We haven't vetted a module unless it comes with kWomo.
+That includes any you find in a pull request, an issue, or under Not vetted in our [list](../SKINS-AND-MODULES.md).
 
 ## Lyrics
 
@@ -29,12 +30,21 @@ finds goes in its own folder, never among your music. It needs Python 3.8 or lat
 
 ## Make your own
 
+Made one? [Tell us about it](https://github.com/utp-products/kwomo/issues/new?template=4-a-module.yml).
+
 A module is a folder with a `module.txt` in it:
 
 ```
 name = Hello
 about = Says what's playing
 run = python3 hello.py
+```
+
+If it goes online, say so with two more lines. kWomo shows them before the module is first turned on, and again if they change:
+
+```
+sends = the title of each song
+reaches = example.org
 ```
 
 Put the folder in `~/.local/share/kwomo/modules`. Anything it saves belongs in the folder kWomo gives it (`files`, below), not beside the
@@ -60,7 +70,7 @@ what `flush=True` does). When the input ends, finish up: kWomo gives you a littl
 | Event | When | With it |
 |---|---|---|
 | `hello` | First, once | `kwomo`, its version. `api`, which is 1. `can`, the newer things it does (`list`). `files`, a folder for what you save |
-| `list` | You asked for it | `from`, `of` (how many there are in all), and `songs`, each with what `track` has. Up to 500 at a time |
+| `list` | You asked for it | `from`, `of` (how many there are in all), and `songs`, each with what `track` has. Up to 500 at a time. `list` is the same on every page unless the list has changed in between: then start again |
 | `track` | Another track is on, or more is known about this one | `path`, `title`, `artist`, `album`, `seconds` (0 if it isn't known yet) |
 | `playing`, `paused` | It starts or pauses | `at`, in seconds |
 | `stopped` | Nothing is on | |

@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <random>
@@ -44,7 +45,7 @@ private:
         float mx = -1, my = -1;
     };
     struct Menu {                                // the one that opens where you right-click
-        struct Item { std::string label; std::function<void()> press, light = {}; };    // light: when the mouse or keys come to it
+        struct Item { std::string label; std::function<void()> press, light = {}; };    // light: when the mouse or keys come to it. No press: only words
         View* on = nullptr;                      // null while it's shut
         Box box;
         std::vector<Item> items;
@@ -107,6 +108,7 @@ private:
     void playFirst();
     void openModules(View& v, float x, float y);
     void turnOn(const std::string& id, int wide = 0, int tall = 0);
+    void askFirst(View& v, float x, float y, const ProgramInfo& p);
     void turnOff(const std::string& id, const std::string& why = "");
     void shut(Helper& h);
     void helpersHear();                          // tells them what has changed
@@ -135,6 +137,7 @@ private:
     void openSkins(View& v, float x, float y);
     void placeMenu(View& v, float x, float y);
     void lightMenu(int item);
+    void stepMenu(int by);
     void closeMenu();
     void wear(std::string skin);                 // a copy: finding the skins again throws the old names away
     void nextSkin(int by);
@@ -203,6 +206,7 @@ private:
     std::unordered_set<unsigned> marked_;        // ids picked out with Shift, Ctrl or Ctrl+A
     int anchor_ = 0;                             // where a Shift selection starts
     Menu menu_;
+    std::map<std::string, std::string> agreed_;  // modules by id, and what each said it sends when you said yes
     std::thread shower_;                         // asks the file manager to show a file
     float scroll_ = 0;
     float grip_ = 0;                             // where on the scrollbar the mouse took hold

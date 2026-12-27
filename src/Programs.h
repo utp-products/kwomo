@@ -16,7 +16,9 @@ struct ProgramInfo {
     std::string id;                              // the name of its folder
     std::string folder, name, about;
     std::vector<std::string> run;                // the program and what follows it
+    std::string sends, reaches;                  // what it says leaves the computer, and the sites it says it goes to
     std::string trouble;                         // why it can't be run, if it can't
+    std::string told() const { return sends.empty() && reaches.empty() ? "" : sends + " > " + reaches; }     // what you said yes to
 };
 
 // Every folder with a module.txt in it, by name. The first with a name wins, and your own come first.

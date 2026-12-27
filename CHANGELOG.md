@@ -7,6 +7,7 @@ What's new in each version, newest first. A release's notes on GitHub come from 
 **New**
 
 - **Fetch lyrics**, a module that goes through your whole list and gets the words from [lrclib.net](https://lrclib.net), for Lyrics to show. It sends only the artist, title, album and length, and never touches your music. Off until you turn it on.
+- Before you first turn on a module that goes online, kWomo shows what it says it sends, and where.
 - For modules of your own: a folder to keep files in, and a way to ask for the open list.
 
 ## 0.11.0

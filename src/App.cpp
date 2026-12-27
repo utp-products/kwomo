@@ -195,8 +195,15 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
     if (!deaf.empty()) say("No sound: " + deaf);
     draw();
     SDL_ShowWindow(main_.canvas->window());
-    for (const auto& w : wanted_) turnOn(w.id, w.wide, w.tall);
+    const std::vector<ProgramInfo> there = wanted_.empty() ? std::vector<ProgramInfo>() : findPrograms();
+    const ProgramInfo* ask = nullptr;
+    for (const auto& w : wanted_) {
+        const auto p = std::find_if(there.begin(), there.end(), [&](const ProgramInfo& i) { return i.id == w.id; });
+        if (p != there.end() && !p->told().empty() && agreed_[w.id] != p->told()) { say(p->name + " is off"); ask = &*p; }
+        else turnOn(w.id, w.wide, w.tall);
+    }
     wanted_.clear();
+    if (ask) askFirst(main_, kPad, kPad, *ask);
     return true;
 }
 
@@ -841,7 +848,8 @@ void App::drawMenu(Canvas& c) {
         const int item = menu_.first + i, last = static_cast<int>(menu_.items.size()) - 1;
         const bool lit = item == menu_.lit;
         if (lit) c.fill(r, look_.accent);
-        c.text(menu_.items[static_cast<size_t>(item)].label, {r.x + 10, r.y, r.w - 20, r.h}, 14, lit ? look_.onAccent : look_.text);
+        const Menu::Item& it = menu_.items[static_cast<size_t>(item)];
+        c.text(it.label, {r.x + 10, r.y, r.w - 20, r.h}, 14, lit ? look_.onAccent : it.press ? look_.text : look_.soft);
         const Box edge{r.x + r.w - 18, r.y, 14, r.h};
         if (!i && item) c.icon(Icon::Fold, edge, lit ? look_.onAccent : look_.soft);
         if (i == menu_.shown - 1 && item < last) c.icon(Icon::Unfold, edge, lit ? look_.onAccent : look_.soft);
@@ -1005,8 +1013,10 @@ void App::mouse(View& v, const SDL_Event& e) {
     if (menu_.on) {
         const int over = menu_.on == &v && menu_.box.has(v.mx, v.my)
             ? menu_.first + std::clamp(static_cast<int>((v.my - menu_.box.y - 1) / kItem), 0, menu_.shown - 1) : -1;
-        if (move) { if (over >= 0) lightMenu(over); return; }
+        const bool words = over >= 0 && !menu_.items[static_cast<size_t>(over)].press;
+        if (move) { if (over >= 0 && !words) lightMenu(over); return; }
         if (e.type == SDL_EVENT_MOUSE_BUTTON_UP) return;
+        if (words) return;
         if (over >= 0) { pick(over); return; }
         closeMenu();                             // pressed somewhere else: that only shuts it
         if (e.button.button != SDL_BUTTON_RIGHT) return;
@@ -1097,10 +1107,9 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
     const float nudge = k.key == SDLK_LEFT ? -1.0f : 1.0f;
 
     if (menu_.on) {
-        const int n = static_cast<int>(menu_.items.size());
         switch (k.key) {
-        case SDLK_UP: lightMenu(menu_.lit <= 0 ? n - 1 : menu_.lit - 1); return;
-        case SDLK_DOWN: lightMenu((menu_.lit + 1) % n); return;
+        case SDLK_UP: stepMenu(-1); return;
+        case SDLK_DOWN: stepMenu(1); return;
         case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (menu_.lit >= 0) pick(menu_.lit); return;
         case SDLK_LSHIFT: case SDLK_RSHIFT: case SDLK_LCTRL: case SDLK_RCTRL: return;
         default: closeMenu(); return;
@@ -1415,6 +1424,15 @@ void App::lightMenu(int item) {
     dirty_ = true;
 }
 
+void App::stepMenu(int by) {
+    const int n = static_cast<int>(menu_.items.size());
+    int at = menu_.lit < 0 && by < 0 ? 0 : menu_.lit;
+    for (int i = 0; i < n; ++i) {
+        at = (at + by + n) % n;
+        if (menu_.items[static_cast<size_t>(at)].press) { lightMenu(at); return; }
+    }
+}
+
 void App::closeMenu() {
     if (!menu_.on) return;
     menu_.on = nullptr;
@@ -1453,13 +1471,41 @@ void App::openModules(View& v, float x, float y) {
     menu_ = {};
     for (const ProgramInfo& p : findPrograms()) {
         const bool on = std::any_of(helpers_.begin(), helpers_.end(), [&](const auto& h) { return h->info.id == p.id; });
-        menu_.items.push_back({(on ? "Turn off " : "Turn on ") + p.name, [this, on, id = p.id] { on ? turnOff(id) : turnOn(id); }, {}});
+        menu_.items.push_back({(on ? "Turn off " : "Turn on ") + p.name, [this, on, p, &v, x, y] {
+            const auto yes = agreed_.find(p.id);
+            if (on) turnOff(p.id);
+            else if (p.told().empty() || (yes != agreed_.end() && yes->second == p.told())) turnOn(p.id);
+            else askFirst(v, x, y, p);
+        }, {}});
     }
     menu_.items.push_back({"Make your own...", [this] {
         if (!SDL_OpenURL("https://github.com/utp-products/kwomo/tree/main/modules")) say("Can't open the page: " + std::string(SDL_GetError()));
     }, {}});
     menu_.lit = 0;
     placeMenu(v, x, y);
+}
+
+// Before a module that says it goes online is turned on for the first time, or once what it says has changed.
+void App::askFirst(View& v, float x, float y, const ProgramInfo& p) {
+    closeMenu();
+    menu_ = {};
+    const float room = std::min(340.0f, v.canvas->width() - 40);
+    const auto words = [&](const std::string& s) {                  // folded to fit
+        std::istringstream in(s);
+        std::string row;
+        for (std::string w; in >> w;) {
+            const std::string more = row.empty() ? w : row + ' ' + w;
+            if (!row.empty() && v.canvas->textWidth(more, 14, Face::Sans) > room) { menu_.items.push_back({row, {}, {}}); row = w; }
+            else row = more;
+        }
+        menu_.items.push_back({row, {}, {}});
+    };
+    const auto before = agreed_.find(p.id);
+    words(p.name + (before == agreed_.end() || before->second.empty() ? " goes online. It says it sends " : " has changed what it says it sends. Now it's ") + (p.sends.empty() ? "something, but not what" : p.sends) + (p.reaches.empty() ? "." : ", to " + p.reaches + "."));
+    words("That's its own word. kWomo can't check it.");
+    menu_.items.push_back({"Turn on", [this, id = p.id, told = p.told()] { agreed_[id] = told; turnOn(id); }, {}});
+    menu_.items.push_back({"Not now", [] {}, {}});
+    placeMenu(v, x, y);                          // nothing is lit, so Enter by itself doesn't say yes
 }
 
 void App::turnOn(const std::string& id, int wide, int tall) {
@@ -2120,6 +2166,8 @@ void App::loadSettings() {
             Wanted w;
             if (m >> w.wide >> w.tall && std::getline(m >> std::ws, w.id)) wanted_.push_back(w);
         }
+        if (k == "agreed")                       // to what a module said it sends
+            if (const size_t tab = line.find('\t', eq); tab != std::string::npos) agreed_[line.substr(eq + 1, tab - eq - 1)] = line.substr(tab + 1);
         if (k == "skin") skin_ = line.substr(eq + 1);
         if (k == "shuffle") shuffle_ = v != 0;
         if (k == "repeat") loop_ = v == 1 ? Engine::All : v == 2 ? Engine::One : Engine::Once;
@@ -2138,6 +2186,7 @@ void App::saveSettings() {
     for (const auto& h : helpers_)
         out << "module=" << (h->view.canvas ? static_cast<int>(h->view.canvas->width()) : h->wide) << ' '
             << (h->view.canvas ? static_cast<int>(h->view.canvas->height()) : h->tall) << ' ' << h->info.id << '\n';
+    for (const auto& a : agreed_) if (!a.second.empty()) out << "agreed=" << a.first << '\t' << a.second << '\n';
     int x = 0, y = 0;                            // Wayland keeps windows' places to itself
     const char* driver = SDL_GetCurrentVideoDriver();
     if (main_.canvas && driver && std::string(driver) != "wayland" && SDL_GetWindowPosition(main_.canvas->window(), &x, &y)

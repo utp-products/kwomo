@@ -135,12 +135,17 @@ class Fetcher:
     # Going through the list
 
     def songs(self):
-        """The open list, a page at a time."""
-        all_, start = [], 0
+        """The open list, a page at a time, and from the top again if it changes on the way."""
+        all_, start, same = [], 0, None
         while True:
             self.tell({"do": "list", "from": start})
             while (page := self.heard.get()).get("event") != "list" or page.get("from") != start:
                 pass
+            if start and page.get("list") != same:
+                all_, start = [], 0
+                self.sleep(1)
+                continue
+            same = page.get("list")
             all_ += page["songs"]
             start += len(page["songs"])
             if not page["songs"] or start >= page["of"]:
@@ -180,7 +185,7 @@ class Fetcher:
                 pass                                     # next time
         done = ["Done." if todo else "Nothing new to look up.", self.tally() if todo else ""]
         if unread:
-            done.append(f"{unread:,} skipped: kWomo doesn't know their artist or length yet.")
+            done.append(f"{unread:,} skipped: the files don't say who the artist is, or kWomo is still reading them.")
         self.show(done)
         return unread
 

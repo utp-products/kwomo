@@ -191,7 +191,9 @@ def main():
         base = kept(fetched, e["artist"], e.get("album", ""), e["title"])
         found = beside(e["path"]) or inside(e["path"]) or (read(base) if fetched else [])
         missing = bool(fetched) and not found
-        show(title, found or ["No words for this one.", "", "To add them, put a file called", name, "beside the song, or turn on Fetch lyrics."])
+        hint = ["beside the song, or turn on Fetch lyrics."] if e["artist"] else [
+            "beside the song.", "", "Fetch lyrics can't look it up, because the file doesn't say who the artist is."]
+        show(title, found or ["No words for this one.", "", "To add them, put a file called", name] + hint)
 
 
 if __name__ == "__main__":

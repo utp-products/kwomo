@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -47,6 +48,8 @@ ProgramInfo read(const fs::path& folder) {
         const std::string key = lower(trim(line.substr(0, eq))), value = trim(line.substr(eq + 1));
         if (key == "name") p.name = value.substr(0, 40);
         if (key == "about") p.about = value;
+        if (key == "sends") p.sends = value.substr(0, 300);
+        if (key == "reaches") p.reaches = value.substr(0, 200);
         if (key == "run") {
             std::istringstream words(value);
             p.run.clear();
@@ -98,7 +101,11 @@ std::string aboutSong(const Track& t, double seconds) {
 
 std::string listLine(const Playlist& list, double from) {
     const int first = from > 0 ? static_cast<int>(std::min<double>(from, list.size())) : 0;
-    std::string s = "{\"event\":\"list\",\"from\":" + std::to_string(first) + ",\"of\":" + std::to_string(list.size()) + ",\"songs\":[";
+    uint64_t is = 14695981039346656037u;         // which songs, in which order: another number when either changes
+    for (int i = 0; i < list.size(); ++i) is = (is ^ list.at(i).id) * 1099511628211u;
+    char name[24];
+    std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(is));
+    std::string s = std::string("{\"event\":\"list\",\"list\":\"") + name + "\",\"from\":" + std::to_string(first) + ",\"of\":" + std::to_string(list.size()) + ",\"songs\":[";
     for (int i = first; i < list.size() && i < first + 500 && s.size() < kMost / 8; ++i)
         s += (i > first ? ",{" : "{") + aboutSong(list.at(i), list.at(i).seconds) + '}';
     return s + "]}";
