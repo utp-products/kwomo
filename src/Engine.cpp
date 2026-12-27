@@ -228,7 +228,8 @@ void Engine::pull(float* out, int frames) {
 }
 
 void Engine::run() {
-    std::unique_ptr<Decoder> decoder;
+    std::unique_ptr<Decoder> decoder, before;     // before: the one a jump interrupted, still open, in case it only moves within the file
+    std::string its;                             // whose file that is
     SDL_AudioStream* convert = nullptr;          // to our rate and stereo; kept across files so the joins are seamless
     std::vector<float> in, ready;
     uint64_t turn = 0;
@@ -240,7 +241,8 @@ void Engine::run() {
         if (quit_) break;
         if (turn != turn_) {
             turn = turn_;
-            decoder.reset();
+            if (decoder) before = std::move(decoder);
+            if (ended_) before.reset();          // stopped, so let go of the file
             SDL_DestroyAudioStream(convert);
             convert = nullptr;
         }
@@ -252,7 +254,13 @@ void Engine::run() {
             std::string path, why;
             if (const size_t at = place(id); at < queue_.size()) path = queue_[at].path;
             l.unlock();
-            auto d = openDecoder(path, why);
+            // Opening again can be slow: over a network, or where something scans every file that's opened. And an MP3 has to be
+            // read right through to jump about in it.
+            auto d = before && its == path ? std::move(before) : nullptr;
+            before.reset();
+            if (d && from <= 0 && !d->seek(0)) d.reset();
+            if (!d) d = openDecoder(path, why);
+            its = path;
             if (d && from > 0) {
                 const uint64_t frame = static_cast<uint64_t>(from * d->format().rate);
                 const uint64_t last = d->format().frames;

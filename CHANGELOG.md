@@ -11,6 +11,7 @@ What's new in each version, newest first. A release's notes on GitHub come from 
 **Changed**
 
 - Lyrics and Fetch lyrics are scripts now, so they no longer need Python. They work as before, and words you've already fetched are still there.
+- Jumping around in a song no longer opens the file again each time, which was slow over a network, most of all for MP3s.
 
 ## 0.13.0
 

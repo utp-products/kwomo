@@ -271,6 +271,22 @@ int main(int argc, char** argv) {
         const double r = roughness(h.left, 44100, 2000, 88000);
         check(skips == 8 && r < 0.004, "no click when skipping: " + std::to_string(r));
     }
+#ifndef _WIN32
+    {   // the file stays open for a jump within it. Here it's deleted first, so opening it again would fail
+        const std::string a = tone(dir / "gone.wav", 44100, 2, 44100 * 20);
+        Engine e(44100);
+        std::atomic<int> trouble{0};
+        e.onTrouble = [&](unsigned, const std::string&) { ++trouble; };
+        e.setQueue({{1, a}});
+        e.play(1);
+        int jumps = 0;
+        const Heard h = listen(e, 2, [&](double t) {
+            if (t > 0.3 && !jumps) { fs::remove(a); ++jumps; e.seek(12); }
+            if (t > 0.8 && jumps == 1) { ++jumps; e.seek(0); }
+        });
+        check(!trouble && !h.ended && sounding(h.left) > 80000 && e.now().seconds < 3, "keeps the file open for a jump");
+    }
+#endif
     {   // changing the list while the next track is already read ahead
         const std::string a = tone(dir / "h.wav", 44100, 2, 44100), b = tone(dir / "i.wav", 44100, 2, 22050), c = tone(dir / "j.wav", 44100, 2, 22050);
         Engine e(44100);
