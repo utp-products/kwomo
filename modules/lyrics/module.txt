@@ -1,3 +1,4 @@
 name = Lyrics
 about = Shows the words, and follows along if they're timed
-run = python3 lyrics.py
+run = lyrics.lua
+reads = fetch-lyrics

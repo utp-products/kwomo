@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")/.."
 . /etc/os-release
-cmake -S . -B build-deb -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DKWOMO_REQUIRE_FFMPEG=ON \
+cmake -S . -B build-deb -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DKWOMO_REQUIRE_FFMPEG=ON -DKWOMO_REQUIRE_CURL=ON \
     -DCPACK_DEBIAN_PACKAGE_RELEASE="1~$ID$VERSION_ID"
 cmake --build build-deb -j"$(nproc)"
 ctest --test-dir build-deb --output-on-failure

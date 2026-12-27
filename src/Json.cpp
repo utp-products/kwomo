@@ -63,7 +63,8 @@ struct Reader {
                     if (b >= 0xDC00 && b < 0xE000) a = 0x10000 + ((a - 0xD800) << 10) + (b - 0xDC00);
                     else at = back;
                 }
-                put(out, a >= 0xD800 && a < 0xE000 ? 0xFFFD : a);
+                if (a >= 0xDC80 && a < 0xDD00) out += static_cast<char>(a & 0xFF);       // the odd byte quoted() put there
+                else put(out, a >= 0xD800 && a < 0xE000 ? 0xFFFD : a);
                 break;
             }
             default: return false;

@@ -1612,7 +1612,9 @@ void App::askFirst(View& v, float x, float y, const ProgramInfo& p) {
     };
     const auto before = agreed_.find(p.id);
     words(p.name + (before == agreed_.end() || before->second.empty() ? " goes online. It says it sends " : " has changed what it says it sends. Now it's ") + (p.sends.empty() ? "something, but not what" : p.sends) + (p.reaches.empty() ? "." : ", to " + p.reaches + "."));
-    words("That's its own word. kWomo can't check it.");
+    if (!p.limited) words("That's its own word. kWomo can't check it.");
+    else if (p.reaches.empty()) words("It hasn't named a site, so kWomo won't let it reach any.");
+    else words("kWomo won't let it reach anywhere else, but can't check what it sends.");
     menu_.items.push_back({"Turn on", [this, id = p.id, told = p.told()] { agreed_[id] = told; turnOn(id); }, {}});
     menu_.items.push_back({"Not now", [] {}, {}});
     placeMenu(v, x, y);                          // nothing is lit, so Enter by itself doesn't say yes
@@ -1876,6 +1878,13 @@ void App::showInFolder(const std::string& path) {
             shown = SDL_WaitProcess(asked, true, &code) && code == 0;
             SDL_DestroyProcess(asked);
         }
+        SDL_DestroyProperties(p);
+#elif defined(SDL_PLATFORM_WINDOWS)
+        // Explorer reads its own command line, and wants the name in quotes but not the rest. No Windows file name has a quote in it.
+        const std::string line = "explorer.exe /select,\"" + fs::u8path(path).make_preferred().u8string() + '"';
+        const SDL_PropertiesID p = SDL_CreateProperties();
+        SDL_SetStringProperty(p, SDL_PROP_PROCESS_CREATE_CMDLINE_STRING, line.c_str());
+        if (SDL_Process* asked = SDL_CreateProcessWithProperties(p)) { shown = true; SDL_DestroyProcess(asked); }
         SDL_DestroyProperties(p);
 #endif
         if (shown) return;

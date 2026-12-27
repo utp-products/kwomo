@@ -26,7 +26,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git cmake g++ make dpkg-dev file pkg-config \
-            libsdl3-dev libavformat-dev libavcodec-dev libavutil-dev
+            libsdl3-dev libavformat-dev libavcodec-dev libavutil-dev libcurl4-openssl-dev python3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -43,6 +43,7 @@ jobs:
           kwomo --version
           kwomo --modules | tee found
           grep -q "^FFmpeg: Plays" found
+          grep -q "^Lyrics: Shows" found          # and not "can't run"
       - name: Name it for the shelf
         id: name
         run: echo "of=$(cd build-deb && ls kwomo_*.deb)" >> "$GITHUB_OUTPUT"

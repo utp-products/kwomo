@@ -1,5 +1,5 @@
 name = Fetch lyrics
 about = Gets the words to your whole list from lrclib.net, for Lyrics to show
-run = python3 fetch.py
+run = fetch.lua
 sends = the artist, title, album and length of each song
 reaches = lrclib.net

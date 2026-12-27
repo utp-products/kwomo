@@ -60,7 +60,11 @@ std::vector<int> find(const Playlist& list, const std::string& words) {
     std::vector<int> found;
     for (int i = 0; i < list.size(); ++i) {
         const Track& t = list.at(i);
+#ifdef _WIN32
+        const size_t slash = t.path.find_last_of("/\\");
+#else
         const size_t slash = t.path.find_last_of('/');
+#endif
         const std::string text = all.empty() ? "" : plain(t.artist + '\n' + t.title + '\n' + t.album + '\n' + t.path.substr(slash == std::string::npos ? 0 : slash + 1));
         bool yes = true;
         for (const std::string& w : all) if (text.find(w) == std::string::npos) { yes = false; break; }

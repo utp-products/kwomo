@@ -34,8 +34,26 @@ std::string lower(std::string s) {
     return s;
 }
 
+// What runs a module written in Lua. It comes with kWomo.
+std::string scriptRunner() {
+#ifdef _WIN32
+    const char* const name = "kwomo-script.exe";
+#else
+    const char* const name = "kwomo-script";
+#endif
+    std::vector<fs::path> places;
+    if (const char* base = SDL_GetBasePath()) for (const char* where : {".", "../lib/kwomo"}) places.push_back(fs::u8path(base) / where / name);
+#ifdef KWOMO_MODULE_DIR
+    places.push_back(fs::u8path(KWOMO_MODULE_DIR) / ".." / name);
+#endif
+    std::error_code ec;
+    for (const fs::path& p : places) if (fs::is_regular_file(p, ec)) return p.lexically_normal().u8string();
+    return "";
+}
+
 ProgramInfo read(const fs::path& folder) {
     ProgramInfo p;
+    std::string reads;
     std::error_code ec;
     p.id = folder.filename().u8string();
     p.folder = fs::absolute(folder, ec).lexically_normal().u8string();
@@ -50,6 +68,7 @@ ProgramInfo read(const fs::path& folder) {
         if (key == "about") p.about = value;
         if (key == "sends") p.sends = value.substr(0, 300);
         if (key == "reaches") p.reaches = value.substr(0, 200);
+        if (key == "reads") reads = value.substr(0, 200);
         if (key == "run") {
             std::istringstream words(value);
             p.run.clear();
@@ -58,6 +77,12 @@ ProgramInfo read(const fs::path& folder) {
     }
     if (p.name.empty()) p.name = p.id;
     if (p.run.empty()) p.trouble = "its module.txt doesn't say what to run";
+    else if (fs::u8path(p.run[0]).extension() == ".lua") {
+        const std::string runner = scriptRunner();
+        p.limited = true;
+        p.run = {runner, p.folder, p.run[0], "--reaches", p.reaches, "--reads", reads};
+        if (runner.empty()) p.trouble = "kwomo-script is missing, which runs it";
+    }
     else if (const fs::path own = fs::u8path(p.folder) / fs::u8path(p.run[0]); fs::is_regular_file(own, ec)) p.run[0] = own.u8string();
     return p;
 }

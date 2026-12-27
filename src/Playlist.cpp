@@ -252,6 +252,7 @@ int Playlist::addXspf(const std::string& path) {
                 if (!where.compare(0, 2, "//")) where.erase(0, std::min(where.find('/', 2), where.size()));
 #ifdef _WIN32
                 if (where.size() > 2 && where[0] == '/' && where[2] == ':') where.erase(0, 1);
+                where = fs::u8path(where).make_preferred().u8string();
 #endif
             } else if (!isStream(where)) {
                 // Meant to be written the web's way, with %20 for a space, but not every player does. Believe the disk.
@@ -390,7 +391,7 @@ bool Playlist::save(const std::string& path) const {
                 out << "#EXTINF:" << (t.seconds > 0 ? static_cast<long>(t.seconds + 0.5) : -1) << ',' << t.label() << '\n' << where << '\n';
                 continue;
             }
-            out << "    <track>\n      <location>" << escape(isStream(t.path) ? where : inside ? toUri(where) : (where[0] == '/' ? "file://" : "file:///") + toUri(where)) << "</location>\n";
+            out << "    <track>\n      <location>" << escape(isStream(t.path) ? where : inside ? toUri(where) : fileUri(where)) << "</location>\n";
             if (!t.title.empty()) out << "      <title>" << escape(t.title) << "</title>\n";
             if (!t.artist.empty()) out << "      <creator>" << escape(t.artist) << "</creator>\n";
             if (!t.album.empty()) out << "      <album>" << escape(t.album) << "</album>\n";
@@ -398,7 +399,7 @@ bool Playlist::save(const std::string& path) const {
             if (t.number > 0) out << "      <trackNum>" << t.number << "</trackNum>\n";
             if (!t.image.empty()) {
                 const fs::path cover = fs::u8path(t.image).lexically_relative(folder);
-                out << "      <image>" << escape(isStream(t.image) ? t.image : cover.empty() ? "file://" + toUri(t.image) : toUri(cover.generic_u8string())) << "</image>\n";
+                out << "      <image>" << escape(isStream(t.image) ? t.image : cover.empty() ? fileUri(t.image) : toUri(cover.generic_u8string())) << "</image>\n";
             }
             out << "    </track>\n";
         }

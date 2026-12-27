@@ -97,7 +97,11 @@ static Heard listen(Engine& e, double most = 30, const std::function<void(double
         const Now n = e.now();
         if (n.id && (h.order.empty() || h.order.back() != n.id)) h.order.push_back(n.id);
         if (each) each(static_cast<double>(h.left.size()) / e.rate());
+#ifdef _WIN32
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));      // its threads take longer to wake
+#else
         std::this_thread::sleep_for(std::chrono::microseconds(150));
+#endif
     }
     h.ended = end;
     return h;
@@ -124,7 +128,7 @@ int main(int argc, char** argv) {
     if (argc < 2) {                              // with a folder of music, use the real modules
         const fs::path mine = dir / "modules";
         fs::create_directories(mine);
-        for (const auto& f : fs::recursive_directory_iterator(TEST_MODULES)) if (f.is_regular_file()) fs::copy_file(f, mine / f.path().filename(), fs::copy_options::overwrite_existing);
+        for (const auto& f : fs::recursive_directory_iterator(fs::exists(TEST_MODULES) ? TEST_MODULES : "test-modules")) if (f.is_regular_file()) fs::copy_file(f, mine / f.path().filename(), fs::copy_options::overwrite_existing);
         std::ofstream(mine / "broken.so") << "not a library";
         SDL_setenv_unsafe("KWOMO_MODULES", mine.string().c_str(), 1);
     }
@@ -275,7 +279,7 @@ int main(int argc, char** argv) {
         bool changed = false;
         Heard h = listen(e, 10, [&](double t) { if (!changed && t > 0.3) { changed = true; e.setQueue({{1, a}, {3, c}}); } });
         check(h.ended && h.order == std::vector<unsigned>{1, 3}, "a removed track isn't played");
-        check(std::abs(static_cast<int>(sounding(h.left)) - 66150) < 300, "and leaves nothing behind");
+        check(std::abs(static_cast<int>(sounding(h.left)) - 66150) < 300, "and leaves nothing behind: " + std::to_string(sounding(h.left)));
         e.setQueue({{1, a}});
         e.play(1);
         changed = false;
@@ -335,11 +339,11 @@ int main(int argc, char** argv) {
         bool changed = false;
         e.play(1);
         h = listen(e, 10, [&](double t) { if (!changed && t > 0.3) { changed = true; e.setQueue({{1, a}, {2, b}}); } });
-        check(h.ended && h.order == std::vector<unsigned>{1, 2}, "until told to stop repeating");
+        check(h.ended && h.order == std::vector<unsigned>{1, 2}, "until told to stop repeating: " + std::to_string(h.order.size()) + " " + std::to_string(h.ended));
         e.play(2);
         changed = false;
         h = listen(e, 0.9, [&](double t) { if (!changed && t > 0.3) { changed = true; e.setQueue({{1, a}, {2, b}}, Engine::All); } });
-        check(!h.ended && h.order == std::vector<unsigned>{2, 1}, "or told to start at the last moment");
+        check(!h.ended && h.order == std::vector<unsigned>{2, 1}, "or told to start at the last moment: " + std::to_string(h.order.size()) + " " + std::to_string(h.ended));
         std::atomic<int> trouble{0};
         e.onTrouble = [&](unsigned, const std::string&) { ++trouble; };
         for (const auto loop : {Engine::All, Engine::One}) {
@@ -457,7 +461,7 @@ int main(int argc, char** argv) {
             "<track><location>a &amp; b/100% caf\xC3\xA9 #1.wav</location><title><![CDATA[R&B <3]]></title><creator>&#66;j&#xF6;rk</creator><duration>61500</duration>"
             "<extension application='x'><title>wrong</title><vlc:id>4</vlc:id></extension></track>"
             "<track><title>nothing</title></track><track><location>https://radio.example/live</location></track><track/>"
-            "<track><location>\n   file://" << two << "\n  </location></track></trackList></playlist>";
+            "<track><location>\n   " << fileUri(two) << "\n  </location></track></trackList></playlist>";
         Playlist o;
         check(o.add((dir / "moved" / "other.xspf").string()) == 3, "reads another player's list: " + std::to_string(o.size()));
         check(fs::exists(o.at(0).path) && o.at(0).title == "R&B <3" && o.at(0).artist == "Bj\xC3\xB6rk" && o.at(0).seconds == 61.5, "with plain spaces, CDATA and codes");
@@ -477,7 +481,7 @@ int main(int argc, char** argv) {
             "<title>L\xC3\xA0</title><trackNum>8</trackNum>" << cover << "</track></trackList></playlist>";
         Playlist s;
         s.add((sb / "s.xspf").string());
-        check(s.at(0).path == "/away/(1998) P\xC3\xA9n/08 - l\xC3\xA0.mp3", "finds names written half the web's way, even when they aren't there");
+        check(fs::u8path(s.at(0).path).relative_path().generic_u8string() == "away/(1998) P\xC3\xA9n/08 - l\xC3\xA0.mp3", "finds names written half the web's way, even when they aren't there");
         check(!openDecoder(s.at(0).path, why) && why == kMissing, "and says they're missing");
         s.save((sb / "s2.xspf").string());
         std::ifstream back(sb / "s2.xspf");
@@ -699,7 +703,8 @@ int main(int argc, char** argv) {
             check(n == f.frames, t.title + ": says " + std::to_string(f.frames) + " frames, has " + std::to_string(n));
         }
     }
-    fs::remove_all(dir);
+    std::error_code left;
+    fs::remove_all(dir, left);                   // Windows won't delete a module while it's loaded
     std::printf("%d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

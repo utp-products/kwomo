@@ -2,6 +2,16 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## Next
+
+**New**
+
+- **Modules can be scripts,** written in Lua, and need nothing installed to run them. A script gets only what it asks for: the songs you play and files of the same name beside them, a folder to save in, and the sites it names. kWomo can't check what it sends to those. [How to write one](modules/README.md#a-script).
+
+**Changed**
+
+- Lyrics and Fetch lyrics are scripts now, so they no longer need Python. They work as before, and words you've already fetched are still there.
+
 ## 0.13.0
 
 **New**

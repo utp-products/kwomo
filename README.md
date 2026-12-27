@@ -29,11 +29,12 @@ It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your m
 ## Build
 
 You need CMake 3.16, a C and C++17 compiler, and SDL3. For M4A, Ogg, Opus and WMA you also need pkg-config and FFmpeg's
-development files; leave out the second line below if you don't want those.
+development files, and for Fetch lyrics, libcurl's. Leave out the second or third line below if you don't want those.
 
 ```bash
 sudo apt install cmake g++ libsdl3-dev      # Debian 13 or newer, Ubuntu 25.04 or newer
 sudo apt install pkg-config libavformat-dev libavcodec-dev libavutil-dev
+sudo apt install libcurl4-openssl-dev
 cmake -S . -B build && cmake --build build -j
 ./build/kwomo ~/Music
 ```
@@ -60,7 +61,7 @@ tried it there yet, or on Windows or macOS. [Want it on your system?](https://gi
 Press **M** to turn one on or off. FFmpeg is the exception: it's always on if it's there.
 
 **Lyrics** shows the words, from a `.lrc` or `.txt` file beside the song or from inside an MP3 or FLAC. If they have times, it follows along,
-and double-clicking a line takes you to it. It needs Python 3.8 or later, and never goes online.
+and double-clicking a line takes you to it. It never goes online.
 
 **Fetch lyrics** gets the words to your whole list from lrclib.net, for Lyrics to show. It sends only artist, title, album and length, and never
 touches your music.
@@ -71,8 +72,8 @@ FFmpeg's development files are there (see Build).
 Rebuild it when your system moves to a new major version of FFmpeg. Until you do, kWomo says the module didn't load and
 still plays MP3, FLAC and WAV. `kwomo --modules` lists what it found. To leave it out, build with `-DKWOMO_FFMPEG=OFF`.
 
-A module can be a program in any language that reads and prints lines of JSON. **[How to make one](modules/README.md)** has a complete
-one in six lines.
+A module can be a script in Lua, which gets only what it asks for, or a program in any language. **[How to make one](modules/README.md)** has a
+complete one in six lines.
 
 A module that handles sound loads into kWomo instead. To write one, start from `include/kwomo_module.h`. It is plain C, so any language that can build a shared library will do;
 `tests/module.c` is a complete one in under 50 lines. A module goes in the `modules` folder beside the program, in
@@ -136,6 +137,7 @@ left alone, and so are two different files of the same song.
 | `src/Decoder` | Turns one file into sound |
 | `src/Modules` | Finds modules and loads them |
 | `src/Programs`, `src/Json` | Runs the modules that are programs, and talks to them |
+| `src/script` | `kwomo-script`, which runs modules written in Lua and keeps them to what they asked for |
 | `modules/ffmpeg` | The FFmpeg module |
 | `modules/lyrics`, `modules/fetch-lyrics` | The lyrics modules |
 | `src/Engine` | Reads ahead on its own thread and joins the tracks. Knows nothing about windows |
@@ -154,7 +156,8 @@ join two halves of a pure tone and fail if there is a click between them.
 [SDL3](https://libsdl.org) (zlib licence), [dr_libs](https://github.com/mackron/dr_libs) and
 [stb_truetype and stb_image](https://github.com/nothings/stb) (public domain), and the
 [Atkinson Hyperlegible](https://github.com/googlefonts/atkinson-hyperlegible-next) fonts from the Braille Institute (Open Font
-License, in `assets/OFL.txt`). kWomo itself is MIT.
+License, in `assets/OFL.txt`). [Lua](https://www.lua.org) runs the scripts (MIT, in `third_party/lua/LICENSE`), and
+[libcurl](https://curl.se) fetches for them on Linux (curl licence). kWomo itself is MIT.
 The FFmpeg module calls [FFmpeg](https://ffmpeg.org) (LGPL 2.1 or later, or GPL, depending on how yours was built) and contains none of it.
 
 The name kWomo, its icon, its banner and Uncle Tallest's voice (`assets/sounds`) belong to Uncle Tallest Productions and are not covered by the MIT licence.

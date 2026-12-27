@@ -33,8 +33,8 @@ A module can do anything a program you run can do, so only add ones you trust. A
 
 | Module | Author | What it does | What it sends | Needs |
 |---|---|---|---|---|
-| Lyrics | Uncle Tallest | Shows the words to what's playing | Nothing | Python 3.8 or later |
-| Fetch lyrics | Uncle Tallest | Gets the words for your whole list from [lrclib.net](https://lrclib.net) | The artist, title, album and length of each song | Python 3.8 or later |
+| Lyrics | Uncle Tallest | Shows the words to what's playing | Nothing | Nothing |
+| Fetch lyrics | Uncle Tallest | Gets the words for your whole list from [lrclib.net](https://lrclib.net) | The artist, title, album and length of each song | Nothing |
 | FFmpeg | Uncle Tallest (the module; [FFmpeg](https://ffmpeg.org) itself is its own project) | Plays M4A, Ogg, Opus, WMA and more | Nothing | FFmpeg |
 
 ## Not vetted

@@ -1,0 +1,21 @@
+#include <winver.h>
+1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/packaging/kwomo.ico"
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+{
+    BLOCK "StringFileInfo"
+    {
+        BLOCK "040904B0"
+        {
+            VALUE "CompanyName", "Uncle Tallest Productions"
+            VALUE "FileDescription", "kWomo"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "ProductName", "kWomo"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        }
+    }
+    BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 }
+}

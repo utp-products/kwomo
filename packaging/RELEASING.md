@@ -19,6 +19,12 @@ To try the packages without a release, use **Run workflow** on the Actions page.
 The mirror's token needs permission to write **Workflows** as well as **Contents**, or GitHub refuses the whole sync once this
 file is in it.
 
+## Windows
+
+The **Windows** action builds a zip and tries it on a real Windows. It makes no release and runs only when you ask, with **Run workflow** on the
+Actions page. The zip, and a picture of kWomo playing there, are at the bottom of the finished run's page. `sh packaging/windows.sh` builds the
+same zip on Linux.
+
 ## Adding another system
 
 Add its container to `matrix.on` in `.github/workflows/release.yml` if it uses `.deb`. Try `sh packaging/deb.sh` on it first.
