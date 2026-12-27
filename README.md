@@ -11,7 +11,7 @@ there's room.
 kWomo runs on its own, on any Linux desktop. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.8.0).** It has its first module. Skins and the welcome aren't in it yet.
+**This is an early build (0.9.0).** It has its first module. Skins and the welcome aren't in it yet.
 
 ## Install
 
@@ -19,7 +19,7 @@ On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releas
 
 ```bash
 sudo apt update
-sudo apt install ./kwomo_0.8.0_debian13_amd64.deb
+sudo apt install ./kwomo_0.9.0_debian13_amd64.deb
 ```
 
 It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your menu. To remove it: `sudo apt remove kwomo`.
@@ -68,8 +68,9 @@ trust.
 ## Skins
 
 Right-click anywhere but a song to see them; each one is tried on as you move over it. **T** steps through them. kWomo comes with
-Receiver, Teal, Silver, Gunmetal and Amber, and three with some gear in the display: **Needles** has a pair of VU meters, **Tuner
-dial** has a pointer you can drag to another part of the song, and **Cassette deck** has a tape that winds across as you listen.
+Receiver, Teal, Silver, Gunmetal and Amber, and five with some gear in the display: **Needles** has a pair of VU meters, **Tuner
+dial** has a pointer you can drag to another part of the song, **Cassette
+deck** and **Reel to reel** have tape that winds across as you listen, and **Boombox** has speakers that move.
 
 To make your own, choose **Make your own...** in that menu. It copies the skin you have on into a short text file and shows
 you where it is. Edit it, save it, and click back on kWomo to see it. Skins live in `~/.local/share/kwomo/skins`; to share one,

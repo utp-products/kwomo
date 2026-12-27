@@ -1,0 +1,27 @@
+# A kWomo skin. Change a color, save, and click back on kWomo to see it. Colors are the usual web ones, like #3fd0b2.
+name = Reel to reel
+
+# The window
+background     = #16171a
+panel          = #202226
+line           = #484c53
+text           = #eeeae2
+quiet text     = #aaa69e
+highlight      = #c6cace
+highlight text = #121316
+
+# The display
+display        = #0a0b0d
+display text   = #f2ead8
+lamp           = #ff6a4a
+unlit          = #5a564c
+meter off      = #2a2a2c
+
+# The gear in the display: bars, needles, tuner, cassette, reels or boombox
+gear           = reels
+# The reels are the highlight color, and needle is the tape as well.
+dial           = #fbe9bd
+dial edge      = #d9a14c
+dial text      = #2a1c10
+needle         = #47281a
+dial red       = #b3260f

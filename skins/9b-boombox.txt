@@ -1,0 +1,27 @@
+# A kWomo skin. Change a color, save, and click back on kWomo to see it. Colors are the usual web ones, like #3fd0b2.
+name = Boombox
+
+# The window
+background     = #b9bcc2
+panel          = #d6d8dc
+line           = #8b8f97
+text           = #17181b
+quiet text     = #44474d
+highlight      = #c12e1c
+highlight text = #ffffff
+
+# The display
+display        = #0c0d0f
+display text   = #6fe88a
+lamp           = #ffd23e
+unlit          = #41604a
+meter off      = #1e2822
+
+# The gear in the display: bars, needles, tuner, cassette, reels or boombox
+gear           = boombox
+# Dial is the speaker cones, dial edge the trim, needle the tape. The lights go from display text to lamp to dial red.
+dial           = #2e3036
+dial edge      = #989da6
+dial text      = #e8eaee
+needle         = #5a3420
+dial red       = #ff4a3a

@@ -185,6 +185,27 @@ void Canvas::dot(float x, float y, float r, SDL_Color c) {
     SDL_RenderGeometry(renderer_, nullptr, v, 1 + 2 * n, order, 9 * n);
 }
 
+void Canvas::ring(float x, float y, float inner, float outer, float from, float to, SDL_Color c) {
+    if (outer - inner < 0.5f || to <= from) return;
+    constexpr int n = 24;
+    x *= scale_; y *= scale_; inner *= scale_; outer *= scale_;
+    const float at[4] = {std::max(0.0f, inner - 0.5f), inner + 0.5f, outer - 0.5f, outer + 0.5f};
+    SDL_Vertex v[4 * (n + 1)];
+    int order[18 * n], k = 0;
+    for (int i = 0; i <= n; ++i) {
+        const float a = from + (to - from) * static_cast<float>(i) / n, s = std::sin(a), o = -std::cos(a);
+        for (int j = 0; j < 4; ++j) v[4 * i + j] = {{x + s * at[j], y + o * at[j]}, soft(c, j == 0 || j == 3 ? 0.0f : 1.0f), {0, 0}};
+        if (i < n) for (int j = 0; j < 3; ++j) for (const int p : {0, 1, 4, 4, 1, 5}) order[k++] = 4 * i + j + p;
+    }
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer_, nullptr, v, 4 * (n + 1), order, k);
+    if (to - from > 6.28f) return;
+    for (const float a : {from, to}) {           // and smooth ends
+        const float s = std::sin(a), o = -std::cos(a);
+        line((x + s * inner) / scale_, (y + o * inner) / scale_, (x + s * outer) / scale_, (y + o * outer) / scale_, 1 / scale_, c);
+    }
+}
+
 void Canvas::glow(Box b, float x, float y, SDL_Color middle, SDL_Color edge) {
     constexpr int across = 16, down = 10;
     std::vector<SDL_Vertex> v;

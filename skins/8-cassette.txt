@@ -17,7 +17,7 @@ lamp           = #ff6a55
 unlit          = #4a6641
 meter off      = #1d2a1a
 
-# The gear in the display: bars, needles, tuner or cassette
+# The gear in the display: bars, needles, tuner, cassette, reels or boombox
 gear           = cassette
 # Dial is the label, dial edge the shell, needle the tape, and dial red the stripe.
 dial           = #ebe4d2

@@ -60,6 +60,10 @@ private:
     void drawDial(Canvas& c, Box b, int channel);
     void drawTuner(Canvas& c, Box b);
     void drawCassette(Canvas& c, Box b);
+    void drawHubs(Canvas& c, Box window, SDL_Color wheel);
+    void drawReels(Canvas& c, Box b);
+    void drawBoombox(Canvas& c, Box b);
+    double heard() const;                        // where the song is, or where you are dragging it to
     void ladder(Canvas& c, Box b, int channel);
     float displayHeight(int step) const;
     float headHeight(int step) const;

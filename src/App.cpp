@@ -74,7 +74,10 @@ const SDL_DialogFileFilter kSaveKinds[] = {{"XSPF playlist", "xspf"}, {"M3U play
 } // namespace
 
 // Needles, dials and reels need room, so a skin that has them gets a taller display.
-float App::displayHeight(int step) const { return kSteps[step].height + (look_.gear == Look::Bars || step < 2 ? 0 : step == 2 ? 98 : 84); }
+float App::displayHeight(int step) const {
+    const float more = look_.gear == Look::Bars || step < 2 ? 0 : (step == 2 ? 98.0f : 84.0f) + (look_.gear == Look::Reels ? 24.0f : 0.0f);
+    return kSteps[step].height + more;
+}
 float App::headHeight(int step) const { return kPad + displayHeight(step) + kGap + kSeek + kGap + kButton + kPad; }
 int App::stepWanted(float w) const { return stepFor(w, 1e9f); }
 int App::stepFor(float w, float h) const {
@@ -116,7 +119,7 @@ static bool startAudio() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.8.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.9.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
@@ -200,7 +203,7 @@ void App::run() {
         // Wake only when something will look different. Paused, kWomo sleeps until you touch it.
         int wait = -1;
         const bool seen = !(SDL_GetWindowFlags(main_.canvas->window()) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED | SDL_WINDOW_HIDDEN));
-        const bool needles = look_.gear == Look::Needles;
+        const bool needles = look_.gear == Look::Needles || look_.gear == Look::Reels;
         const bool meters = stepFor(main_.canvas->width(), main_.canvas->height()) >= (look_.gear == Look::Bars ? 3 : 2);
         const bool falling = now_.peak[0] > 0.004f || now_.peak[1] > 0.004f || now_.needle[0] > 0.01f || now_.needle[1] > 0.01f;
         if (now_.state == Now::Playing) wait = seen ? (meters ? needles ? 16 : 33 : 200) : 1000;
@@ -394,7 +397,46 @@ void App::ladder(Canvas& c, Box b, int channel) {
     c.text(channel ? "R" : "L", {b.x - 6, b.y + b.h - 13, b.w + 12, 13}, 11, look_.lit, Face::Mono, Canvas::Centre);
 }
 
-// The tape moves at the real speed, so the emptier reel turns faster, and by the end of the song it has all gone across.
+double App::heard() const {
+    return !now_.id ? 0 : seekTo_ >= 0 ? static_cast<double>(seekTo_) * now_.length : now_.seconds;
+}
+
+namespace {
+
+// A reel of tape, in centimetres and seconds. The tape moves at the real speed, so the emptier reel turns faster, and by the end
+// of the song it has all gone across.
+struct Tape {
+    double hub, full, speed, whole;
+    double thick() const { return (full * full - hub * hub) / (speed * whole); }
+    double radius(double t) const { return std::sqrt(hub * hub + thick() * speed * t); }      // with this much of the song on it
+    double turned(double t) const { return 2 / thick() * (radius(t) - hub); }                  // to wind that much on
+    // How far round it is, and how full from 0 to 1. Side 0 gives the tape out, side 1 takes it up.
+    float angle(int side, double at) const { return static_cast<float>(std::fmod(-(side ? turned(at) : turned(whole) - turned(whole - at)), 6.283185307)); }
+    float fullness(int side, double at) const { return static_cast<float>((radius(side ? at : whole - at) - hub) / (full - hub)); }
+};
+
+} // namespace
+
+// What shows through the window of a cassette.
+void App::drawHubs(Canvas& c, Box window, SDL_Color wheel) {
+    c.fill(window, look_.glass);
+    const float cy = window.y + window.h / 2, full = window.h / 2 - 1, hub = full * 0.46f;
+    const Tape tape{1.1, 2.4, 4.76, std::max(1.0, now_.length)};
+    const double at = std::clamp(heard(), 0.0, tape.whole);
+    c.clip(window);
+    for (const int side : {0, 1}) {
+        const float cx = window.x + window.w * (side ? 0.77f : 0.23f), a = tape.angle(side, at);
+        c.dot(cx, cy, hub + (full * 1.35f - hub) * tape.fullness(side, at), look_.needle);
+        c.dot(cx, cy, hub, wheel);
+        c.dot(cx, cy, hub * 0.62f, look_.glass);
+        for (int i = 0; i < 6; ++i) {
+            const float t = a + static_cast<float>(i) * 1.0471976f, s = std::sin(t), o = std::cos(t);
+            c.line(cx + o * hub * 0.36f, cy + s * hub * 0.36f, cx + o * hub * 0.7f, cy + s * hub * 0.7f, hub * 0.2f, wheel);
+        }
+    }
+    c.unclip();
+}
+
 void App::drawCassette(Canvas& c, Box b) {
     const float w = std::min(b.w - 80, b.h * 2.5f), x = b.x + (b.w - w) / 2;
     ladder(c, {b.x + (x - b.x) / 2 - 8, b.y, 16, b.h}, 0);
@@ -405,34 +447,86 @@ void App::drawCassette(Canvas& c, Box b) {
     c.fill({label.x, label.y + 17, label.w, 3}, look_.red);
     c.text("A", {label.x + 6, label.y, 14, 17}, 13, look_.ink);
     char count[16];
-    const double at = now_.id ? seekTo_ >= 0 ? static_cast<double>(seekTo_) * now_.length : now_.seconds : 0;
-    std::snprintf(count, sizeof count, "%03d", static_cast<int>(at * 0.55) % 1000);
+    std::snprintf(count, sizeof count, "%03d", static_cast<int>(heard() * 0.55) % 1000);
     c.text(count, {label.x, label.y, label.w - 6, 17}, 13, look_.ink, Face::Mono, Canvas::Right);
-    const Box window{label.x + label.w * 0.12f, label.y + 24, label.w * 0.76f, label.h - 28};
-    c.fill(window, look_.glass);
-    const float cy = window.y + window.h / 2, full = window.h / 2 - 1, hub = full * 0.46f;
-    const double whole = std::max(1.0, now_.length), gone = std::clamp(at, 0.0, whole);
-    // In centimetres: 4.76 a second, a hub of 1.1 and a full reel of 2.4.
-    const double k = (2.4 * 2.4 - 1.1 * 1.1) / (4.76 * whole);
-    const auto radius = [&](double t) { return std::sqrt(1.1 * 1.1 + k * 4.76 * t); };
-    const auto turned = [&](double t) { return 2 / k * (radius(t) - 1.1); };
-    c.clip(window);
-    for (const int side : {0, 1}) {
-        const float cx = window.x + window.w * (side ? 0.77f : 0.23f);
-        const double on = side ? gone : whole - gone, a = -(side ? turned(gone) : turned(whole) - turned(whole - gone));
-        c.dot(cx, cy, hub + (full * 1.35f - hub) * static_cast<float>((radius(on) - 1.1) / 1.3), look_.needle);
-        c.dot(cx, cy, hub, look_.dial);
-        c.dot(cx, cy, hub * 0.62f, look_.glass);
-        for (int i = 0; i < 6; ++i) {
-            const float t = static_cast<float>(std::fmod(a, 6.283185307)) + static_cast<float>(i) * 1.0471976f, s = std::sin(t), o = std::cos(t);
-            c.line(cx + o * hub * 0.36f, cy + s * hub * 0.36f, cx + o * hub * 0.7f, cy + s * hub * 0.7f, hub * 0.2f, look_.dial);
-        }
-    }
-    c.unclip();
+    drawHubs(c, {label.x + label.w * 0.12f, label.y + 24, label.w * 0.76f, label.h - 28}, look_.dial);
     const float foot = b.y + b.h - 10;           // the opening the heads go in, and its holes
     for (const float at2 : {0.3f, 0.42f, 0.58f, 0.7f}) c.dot(x + w * at2, foot, 2.5f, look_.glass);
     for (const float px : {x + 5, x + w - 5}) for (const float py : {b.y + 5, b.y + b.h - 5}) c.dot(px, py, 1.6f, look_.line);
     c.frame(shell, look_.line);
+}
+
+// Ten-inch reels at 19 cm a second. The tape shows through the openings in the metal.
+void App::drawReels(Canvas& c, Box b) {
+    const float big = b.h / 2, cy = b.y + big, left = b.x + big, right = b.x + b.w - big, middle = b.x + b.w / 2;
+    const Tape tape{4.4, 12.4, 19, std::max(1.0, now_.length)};
+    const double at = std::clamp(heard(), 0.0, tape.whole);
+    const float foot = b.y + b.h - 11, from = b.x + 2 * big + 10, wide = b.w - 4 * big - 20;
+    // The tape: off the bottom of one reel, across the heads, and up to the other.
+    const float packs[2] = {big * (0.36f + 0.5f * tape.fullness(0, at)), big * (0.36f + 0.5f * tape.fullness(1, at))};
+    const float rollers[2] = {left + big + 4, right - big - 4};
+    c.line(left + packs[0] * 0.5f, cy + packs[0] * 0.87f, rollers[0], foot + 5, 1.5f, look_.needle);
+    c.line(rollers[0], foot + 5, rollers[1], foot + 5, 1.5f, look_.needle);
+    c.line(rollers[1], foot + 5, right - packs[1] * 0.5f, cy + packs[1] * 0.87f, 1.5f, look_.needle);
+    for (const float x : rollers) c.dot(x, foot + 2, 3.5f, look_.accent);
+    for (const int side : {0, 1}) {
+        const float cx = side ? right : left, a = tape.angle(side, at);
+        c.dot(cx, cy, big - 1, look_.accent);
+        c.ring(cx, cy, big - 3, big - 1.5f, 0, 6.2831853f, look_.line);
+        for (int i = 0; i < 3; ++i) {
+            const float s = a + static_cast<float>(i) * 2.0943951f, e = s + 1.35f, in = big * 0.36f, out = big * 0.86f, pack = std::clamp(packs[side], in, out);
+            c.ring(cx, cy, in, out, s, e, look_.glass);
+            c.ring(cx, cy, in, pack, s, e, look_.needle);
+        }
+        c.dot(cx, cy, big * 0.17f, look_.line);
+        c.dot(cx, cy, big * 0.1f, look_.accent);
+        for (int i = 0; i < 3; ++i) {
+            const float t = a - 0.37f + static_cast<float>(i) * 2.0943951f;
+            c.line(cx, cy, cx + std::sin(t) * big * 0.17f, cy - std::cos(t) * big * 0.17f, 2, look_.accent);
+        }
+    }
+    c.fill({middle - 26, foot - 6, 52, 14}, look_.panel);
+    c.frame({middle - 26, foot - 6, 52, 14}, look_.line);
+    for (const float x : {-14.0f, 0.0f, 14.0f}) c.fill({middle + x - 3, foot - 3, 6, 8}, look_.accent);
+    if (wide >= 260) {
+        const float w = (wide - 8) / 2;
+        for (int ch = 0; ch < 2; ++ch) drawDial(c, {from + static_cast<float>(ch) * (w + 8), b.y + 2, w, b.h - 30}, ch);
+    } else if (wide > 40) for (int ch = 0; ch < 2; ++ch) {
+        const float x = from + wide / 2 + (ch ? 8.0f : -24.0f);
+        ladder(c, {x, b.y + 4, 16, b.h - 30}, ch);
+    }
+}
+
+// The cones jump a little with the music.
+void App::drawBoombox(Canvas& c, Box b) {
+    const float big = b.h / 2, from = b.x + 2 * big + 12, wide = b.w - 4 * big - 24;
+    for (int ch = 0; ch < 2; ++ch) {
+        const float cx = ch ? b.x + b.w - big : b.x + big, cy = b.y + big, loud = std::min(1.0f, now_.peak[static_cast<size_t>(ch)]);
+        c.dot(cx, cy, big - 1, look_.dialEdge);
+        c.dot(cx, cy, big - 5, look_.glass);
+        c.dot(cx, cy, big * (0.76f + 0.05f * loud), look_.dial);
+        for (const float r : {0.64f, 0.52f, 0.4f}) c.ring(cx, cy, big * (r + 0.05f * loud) - 0.6f, big * (r + 0.05f * loud) + 0.6f, 0, 6.2831853f, look_.glass);
+        c.dot(cx, cy, big * (0.24f + 0.06f * loud), look_.dialEdge);
+        for (int i = 0; i < 8; ++i) {
+            const float t = static_cast<float>(i) * 0.7853982f + 0.39f;
+            c.dot(cx + std::sin(t) * (big - 3), cy - std::cos(t) * (big - 3), 1.1f, look_.glass);
+        }
+    }
+    const int lights = wide > 260 ? 24 : 14;
+    for (int ch = 0; ch < 2; ++ch) {
+        const float y = b.y + 3 + static_cast<float>(ch) * 13, w = (wide - 16) / static_cast<float>(lights);
+        const float db = 20 * std::log10(std::max(1e-5f, now_.peak[static_cast<size_t>(ch)]));
+        c.text(ch ? "R" : "L", {from, y - 2, 12, 12}, 11, look_.ink, Face::Mono);
+        for (int i = 0; i < lights; ++i) {
+            const float at = static_cast<float>(i) / static_cast<float>(lights);
+            const SDL_Color k = at >= 0.84f ? look_.red : at >= 0.6f ? look_.warm : look_.lit;
+            c.fill({from + 16 + static_cast<float>(i) * w, y, w - 2, 8}, db > -40 * (1 - at) ? k : look_.dark);
+        }
+    }
+    const Box door{from, b.y + 32, wide, b.h - 33};
+    c.fill(door, look_.dialEdge);
+    c.frame(door, look_.line);
+    drawHubs(c, {door.x + 6, door.y + 6, door.w - 12, door.h - 12}, look_.ink);
 }
 
 void App::drawDisplay(Canvas& c, Box b, int step) {
@@ -491,6 +585,8 @@ void App::drawDisplay(Canvas& c, Box b, int step) {
         const float room = in.y + in.h - y - (step == 3 ? 20 : -2), h = std::max(40.0f, room), gap = 10, w = std::min((in.w - gap) / 2, h * 2.6f);
         if (look_.gear == Look::Tuner) drawTuner(c, {in.x, y, in.w, h});
         else if (look_.gear == Look::Cassette) drawCassette(c, {in.x, y, in.w, h});
+        else if (look_.gear == Look::Reels) drawReels(c, {in.x, y, in.w, h});
+        else if (look_.gear == Look::Boombox) drawBoombox(c, {in.x, y, in.w, h});
         else for (int ch = 0; ch < 2; ++ch) drawDial(c, {in.x + (in.w - 2 * w - gap) / 2 + static_cast<float>(ch) * (w + gap), y, w, h}, ch);
         if (step == 2) return;
         y += h;

@@ -2,6 +2,14 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## 0.9.0
+
+**New**
+
+- **Reel to reel:** ten-inch reels, a tape path and a pair of VU meters.
+- **Boombox:** green, yellow and red lights, a tape door, and speakers that jump a little with the music.
+- For skins of your own: `gear = reels` and `gear = boombox`.
+
 ## 0.8.0
 
 **New**
