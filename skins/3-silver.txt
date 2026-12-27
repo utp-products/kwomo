@@ -16,3 +16,6 @@ display text   = #9adcff
 lamp           = #ffc46b
 unlit          = #335468
 meter off      = #16303f
+
+# The gear in the display: bars, needles, tuner, cassette, reels, boombox, cd or pocket
+gear           = bars

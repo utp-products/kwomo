@@ -2,6 +2,10 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## Next
+
+- "Make your own..." from one of the plain skins now gives you a file that mentions gear, so you can see it's there to use.
+
 ## 0.10.0
 
 **New**
