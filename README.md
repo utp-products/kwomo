@@ -60,7 +60,7 @@ tried it there yet, or on Windows or macOS. [Want it on your system?](https://gi
 Press **M** to turn one on or off. FFmpeg is the exception: it's always on if it's there.
 
 **Lyrics** shows the words, from a `.lrc` or `.txt` file beside the song or from inside an MP3 or FLAC. If they have times, it follows along,
-and clicking a line takes you to it. It needs Python 3.8 or later, and never goes online.
+and double-clicking a line takes you to it. It needs Python 3.8 or later, and never goes online.
 
 **Fetch lyrics** gets the words to your whole list from lrclib.net, for Lyrics to show. It sends only artist, title, album and length, and never
 touches your music.

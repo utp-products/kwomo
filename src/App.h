@@ -66,7 +66,8 @@ private:
         bool timed = false, gliding = false;
         Uint64 yours = 0;                        // until then, it stays where you scrolled to
         Uint64 drawn = 0;
-        Uint64 jumped = 0;                       // when a line was last clicked
+        double wanted = -1;                      // the time of a line clicked once. A second click goes there
+        Uint64 clicked = 0;
     };
     struct Past { std::vector<unsigned> ids; std::string name; unsigned on = 0; };     // a list as it was
 

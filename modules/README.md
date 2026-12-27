@@ -14,7 +14,7 @@ That includes any you find in a pull request, an issue, or under Not vetted in o
 
 ## Lyrics
 
-Shows the words to what's playing. If they have times, it follows along, and clicking a line takes you to it.
+Shows the words to what's playing. If they have times, it follows along, and double-clicking a line takes you to it.
 
 It looks for a `.lrc` or `.txt` file with the same name as the song, beside it, then for words inside an MP3 or FLAC, then for
 what Fetch lyrics has saved. It only looks on your own computer. It needs Python 3.8 or later.
@@ -91,7 +91,7 @@ Any of these but `hello` can come twice, so don't count them. Pass over events y
 | `{"do": "volume", "to": 0.5}` | 0 to 1 |
 
 A line can be plain text, or `{"at": 12.5, "text": "..."}`. Lines with times light up when the song gets there, scroll by themselves, and can be
-clicked. You don't have to keep time yourself.
+double-clicked. You don't have to keep time yourself.
 
 Anything else you print goes to the terminal kWomo was started from, and so do errors. `kwomo --modules` lists what it found.
 

@@ -123,6 +123,7 @@ static bool startAudio() {
 bool App::start(const std::vector<std::string>& files, std::string& why) {
     SDL_SetAppMetadata("kWomo", "0.11.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");          // or the click that brings a window forward does nothing else
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
     if (SDL_getenv("WAYLAND_DISPLAY")) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
@@ -1711,9 +1712,9 @@ void App::drawHelper(Helper& h) {
         c.text(k.text, r, kSize, !h.timed || lit || over ? look_.lit : mixed(0.72f));
         if (at >= 0) v.hot.push_back({Hot::Button, touch, Number + k.line, [this, &h, at] {
             const Uint64 click = SDL_GetTicks();
-            if (h.jumped && click - h.jumped < 400) return;      // a double-click is one jump: the lines have moved by the second
-            h.jumped = click;
-            if (now_.id) engine_->seek(std::min(at, std::max(0.0, now_.length)));
+            if (h.wanted < 0 || click - h.clicked > 450) { h.wanted = at; h.clicked = click; return; }
+            if (now_.id) engine_->seek(std::min(h.wanted, std::max(0.0, now_.length)));      // the one first clicked, even if the lines have moved on
+            h.wanted = -1;
             h.yours = 0;
         }, {}, -1});
     }

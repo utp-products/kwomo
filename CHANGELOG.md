@@ -10,9 +10,13 @@ What's new in each version, newest first. A release's notes on GitHub come from 
 - Before you first turn on a module that goes online, kWomo shows what it says it sends, and where.
 - For modules of your own: a folder to keep files in, and a way to ask for the open list.
 
+**Changed**
+
+- In Lyrics, double-click a line to go to it, the way you play a song in the list. A stray click no longer moves the song.
+
 **Fixed**
 
-- Double-clicking a line in Lyrics jumped twice, which repeated the first word or landed on another line.
+- The click that brings one of kWomo's windows to the front now counts. It used to be ignored.
 
 ## 0.11.0
 
