@@ -26,8 +26,8 @@ body:
     id: version
     attributes:
       label: kWomo version
-      description: Type `kwomo --version` in a terminal to see it.
-      placeholder: 0.13.0
+      description: Type `kwomo --version` in a terminal to see it. On Windows, it's in the name of the folder.
+      placeholder: 0.14.0
     validations:
       required: true
   - type: dropdown
@@ -36,6 +36,7 @@ body:
       label: Where did your copy come from?
       options:
         - The .deb from the releases page
+        - The Windows zip from the releases page
         - I built it myself
         - Somewhere else
     validations:

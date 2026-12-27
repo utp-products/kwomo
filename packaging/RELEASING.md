@@ -2,9 +2,9 @@
 
 1. Set the version in `CMakeLists.txt`, `src/main.cpp`, `src/App.cpp` and `README.md`. In `CHANGELOG.md`, rename **Next** to
    the version: that part becomes the release notes. Commit and push.
-2. Tag it and push the tag: `git tag v0.13.0 && git push origin v0.13.0`.
+2. Tag it and push the tag: `git tag v0.14.0 && git push origin v0.14.0`.
 3. The mirror carries the tag to GitHub, where the **Release** action builds, tests and installs a package for Debian 13 and
-   Ubuntu 26.04.
+   Ubuntu 26.04, and builds the Windows zip and tries it on a real Windows. If any of them fails, there's no draft.
 4. On GitHub's releases page there's now a **draft** with the packages. Read it over and press **Publish**. Until then only
    people who can edit the repo can see it.
 
@@ -21,8 +21,8 @@ file is in it.
 
 ## Windows
 
-The **Windows** action builds a zip and tries it on a real Windows. It makes no release and runs only when you ask, with **Run workflow** on the
-Actions page. The zip, and a picture of kWomo playing there, are at the bottom of the finished run's page. `sh packaging/windows.sh` builds the
+The **Windows** action builds the zip and tries it on a real Windows. A release runs it too. By itself it makes no release: use **Run workflow** on
+the Actions page. The zip, and a picture of kWomo playing there, are at the bottom of the finished run's page. `sh packaging/windows.sh` builds the
 same zip on Linux.
 
 ## Adding another system

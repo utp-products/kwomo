@@ -37,7 +37,7 @@ The ones with gear show it once the window is about 390 wide. Smaller than that,
 ## Make your own
 
 1. Put on the skin you want to start from, then choose **Make your own...** in the same menu. kWomo copies it into a text file in
-   `~/.local/share/kwomo/skins` and shows you where it is.
+   `~/.local/share/kwomo/skins` (`%AppData%\kwomo\skins` on Windows) and shows you where it is.
 2. Change a color, save, and click back on kWomo to see it. If a line doesn't make sense, kWomo says which one.
 
 Anything you leave out keeps its usual color, so a skin can be as short as this:

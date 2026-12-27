@@ -4,7 +4,7 @@ This is our plan, not a promise. There are no dates, and the order can change.
 
 ## Next
 
-- **A basic Windows version** that plays MP3, FLAC and WAV. kWomo builds for Windows, but nobody has run it there yet.
+- **A Windows installer,** so kWomo is in the Start menu and Windows knows it plays music.
 - **M4A and WMA on Windows,** after that.
 
 ## Later, in no particular order

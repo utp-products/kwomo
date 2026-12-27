@@ -1,5 +1,5 @@
 name: Run it on my system
-description: Ask for kWomo on Windows, macOS, Haiku, a BSD, or another Linux.
+description: Ask for kWomo on macOS, Haiku, a BSD, or another Linux.
 body:
   - type: markdown
     attributes:
@@ -11,7 +11,7 @@ body:
     id: system
     attributes:
       label: Which system, and which version?
-      placeholder: Windows 11 25H2, Haiku R1/beta5, macOS 26, Fedora 43
+      placeholder: Haiku R1/beta5, macOS 26, Fedora 43
     validations:
       required: true
   - type: dropdown

@@ -53,7 +53,7 @@ sends = the title of each song
 reaches = example.org
 ```
 
-Put the folder in `~/.local/share/kwomo/modules`.
+Put the folder in `~/.local/share/kwomo/modules`, or on Windows in `%AppData%\kwomo\modules`.
 
 ## A script
 
