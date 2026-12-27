@@ -2,10 +2,13 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
-## 0.6.0
+## 0.7.0
 
 **New**
 
+- **Skins.** Five to begin with: Receiver, Teal, Silver, Gunmetal and Amber. Right-click anywhere but a song and move down the menu
+  to try each one on, or press T.
+- **Make your own** from that menu: a short text file of colors, which you can edit with kWomo open to see it change.
 - **Pick several songs:** Shift+click, Ctrl+click, Shift with the arrow keys, or Ctrl+A. Then drag, move or remove them all at
   once. Find something and press Ctrl+A to pick everything it found.
 - **Undo goes back up to 100 steps** and covers adding and moving as well as removing. Ctrl+Y does it again.

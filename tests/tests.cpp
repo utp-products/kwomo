@@ -4,6 +4,7 @@
 #include "Find.h"
 #include "Modules.h"
 #include "Playlist.h"
+#include "Skin.h"
 #include "Tags.h"
 
 #include <SDL3/SDL.h>
@@ -297,6 +298,25 @@ int main(int argc, char** argv) {
         e.play(7);
         h = listen(e, 1.4);
         check(!h.ended && h.order == std::vector<unsigned>{1} && sounding(h.left) > 60000, "but not when one of them plays");
+    }
+    {   // skins
+        Skin k = readSkin("\xEF\xBB\xBF# mine\r\nName = Dusk\r\nBACKGROUND = #102030\nquiet  text=#fff\nquiet text = #Fa0\nknobs = round\n");
+        check(k.name == "Dusk" && k.look.back.r == 0x10 && k.look.back.b == 0x30 && k.trouble.empty(), "reads a skin, and passes over what it doesn't know");
+        check(k.look.soft.r == 255 && k.look.soft.g == 170 && k.look.soft.b == 0 && k.look.text.g == Look().text.g, "short colors, and the usual ones for what's left out");
+        k = readSkin("name = x\ntext = blue\nlamp #ffffff\nline = #12345g");
+        check(k.trouble.find("line 2, text") == 0 && k.look.text.g == Look().text.g, "says which line is wrong and leaves that color alone");
+        readSkin(std::string(3000, '=') + '\0' + "\n=\n==\nname");
+        const fs::path folder = dir / "skins";
+        fs::create_directories(folder);
+        const auto built = findSkins("");
+        check(built.size() == 5 && built[0].name == "Receiver" && !std::memcmp(&built[0].look, static_cast<const void*>(&static_cast<const Look&>(Look())), sizeof(Look)),
+              "has five of its own, the first the same as the colors in the program");
+        for (const Skin& b : built) check(b.trouble.empty() && !b.name.empty(), "whose files are right: " + b.name);
+        std::ofstream(folder / "b.txt") << "panel = #010203";
+        std::ofstream(folder / "a.TXT") << "name = teal\ntext = #010203";
+        std::ofstream(folder / "c.png") << "name = no";
+        const auto all = findSkins(folder.string());
+        check(all.size() == 6 && all[1].name == "teal" && all[1].look.text.b == 3 && all[5].name == "b", "yours come after, or in place of one with the same name");
     }
     {   // taking things back
         Playlist p;

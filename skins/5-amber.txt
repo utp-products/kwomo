@@ -1,0 +1,18 @@
+# A kWomo skin. Change a color, save, and click back on kWomo to see it. Colors are the usual web ones, like #3fd0b2.
+name = Amber
+
+# The window
+background     = #121212
+panel          = #1c1c1c
+line           = #414141
+text           = #ece8e1
+quiet text     = #a9a49b
+highlight      = #f0a030
+highlight text = #141008
+
+# The display
+display        = #140b02
+display text   = #ffb547
+lamp           = #ff6a4a
+unlit          = #6b4a1c
+meter off      = #3a270c

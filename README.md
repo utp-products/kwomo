@@ -11,7 +11,7 @@ there's room.
 kWomo runs on its own, on any Linux desktop. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.6.0).** It has its first module. Skins and the welcome aren't in it yet.
+**This is an early build (0.7.0).** It has its first module. Skins and the welcome aren't in it yet.
 
 ## Install
 
@@ -19,7 +19,7 @@ On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releas
 
 ```bash
 sudo apt update
-sudo apt install ./kwomo_0.6.0_debian13_amd64.deb
+sudo apt install ./kwomo_0.7.0_debian13_amd64.deb
 ```
 
 It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your menu. To remove it: `sudo apt remove kwomo`.
@@ -63,6 +63,15 @@ To write one, start from `include/kwomo_module.h`. It is plain C, so any languag
 `lib/kwomo/modules` where kWomo is installed, or in `~/.local/share/kwomo/modules`. It runs inside kWomo, so only add ones you
 trust.
 
+## Skins
+
+Right-click anywhere but a song to see them; each one is tried on as you move over it. **T** steps through them. kWomo comes with
+Receiver, Teal, Silver, Gunmetal and Amber.
+
+To make your own, choose **Make your own...** in that menu. It copies the skin you have on into a short text file of colors and shows
+you where it is. Edit it, save it, and click back on kWomo to see it. Skins live in `~/.local/share/kwomo/skins`; to share one,
+send the file, or open a pull request that adds it to `skins/`.
+
 ## Use
 
 Drop files or folders on it, press **Add**, or name them on the command line. Opened with nothing named, it brings back
@@ -86,6 +95,7 @@ kWomo only ever reads your music. It writes its own settings and last list, and 
 | J or Ctrl+F | Find a song. Enter plays it, Escape goes back to the whole list |
 | Ctrl+Z, Ctrl+Y | Undo and redo, up to 100 changes to the list |
 | S | Shuffle |
+| T, Shift+T | Next skin, the one before |
 | R | Repeat the list, then one track, then off |
 | Ctrl+O | Open a playlist or files in place of this list |
 | Ctrl+Shift+O | Add to this list instead |
@@ -114,7 +124,8 @@ left alone, and so are two different files of the same song.
 | `src/Playlist` | The list, and the files that hold one |
 | `src/Find` | Searches the list |
 | `src/Canvas` | Draws boxes, icons and text, sharp at any screen density |
-| `src/App` | The window. `Look` in `App.h` holds the colours a skin will set |
+| `src/App` | The window |
+| `src/Skin` | Reads skins. The ones that come with kWomo are in `skins/` |
 
 The sound card only ever takes from a five-second buffer, so a slow disk or network folder has time to recover. The tests
 join two halves of a pure tone and fail if there is a click between them.

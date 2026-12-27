@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(kwomo VERSION 0.6.0 LANGUAGES C CXX)
+project(kwomo VERSION 0.7.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,8 +11,15 @@ endif()
 find_package(SDL3 REQUIRED CONFIG)
 find_package(Threads REQUIRED)
 
+# The skins in skins/ go inside the program too.
+set(SKINS ${CMAKE_CURRENT_BINARY_DIR}/Skins.cpp)
+file(GLOB SKIN_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/skins/*.txt)
+add_custom_command(OUTPUT ${SKINS}
+    COMMAND ${CMAKE_COMMAND} -DOUT=${SKINS} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/skins -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/skins.cmake
+    DEPENDS cmake/skins.cmake ${SKIN_FILES})
+
 # Everything but the window. The tests use only this.
-add_library(kwomo_core STATIC src/Decoder.cpp src/Tags.cpp src/Playlist.cpp src/Engine.cpp src/Modules.cpp src/Find.cpp)
+add_library(kwomo_core STATIC src/Decoder.cpp src/Tags.cpp src/Playlist.cpp src/Engine.cpp src/Modules.cpp src/Find.cpp src/Skin.cpp ${SKINS})
 target_include_directories(kwomo_core PUBLIC src)
 target_compile_definitions(kwomo_core PRIVATE KWOMO_MODULE_DIR="${CMAKE_INSTALL_PREFIX}/lib/kwomo/modules")
 target_include_directories(kwomo_core SYSTEM PRIVATE third_party)

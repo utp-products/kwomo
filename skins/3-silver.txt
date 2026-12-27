@@ -1,0 +1,18 @@
+# A kWomo skin. Change a color, save, and click back on kWomo to see it. Colors are the usual web ones, like #3fd0b2.
+name = Silver
+
+# The window
+background     = #c9c7c1
+panel          = #dddbd5
+line           = #9b9890
+text           = #1f1e1c
+quiet text     = #4d4a44
+highlight      = #23586e
+highlight text = #ffffff
+
+# The display
+display        = #0a1822
+display text   = #9adcff
+lamp           = #ffc46b
+unlit          = #335468
+meter off      = #16303f

@@ -1,0 +1,18 @@
+# A kWomo skin. Change a color, save, and click back on kWomo to see it. Colors are the usual web ones, like #3fd0b2.
+name = Receiver
+
+# The window
+background     = #14100c
+panel          = #1f1913
+line           = #4a3b2b
+text           = #ffdead
+quiet text     = #c4aa85
+highlight      = #d4995a
+highlight text = #14100c
+
+# The display
+display        = #04100f
+display text   = #8ff5dc
+lamp           = #ffb35c
+unlit          = #2c5a51
+meter off      = #123430

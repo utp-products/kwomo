@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -110,7 +111,7 @@ static bool startAudio() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.6.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.7.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
@@ -119,6 +120,7 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
     if (!SDL_Init(SDL_INIT_VIDEO)) { why = SDL_GetError(); return false; }
     events_ = SDL_RegisterEvents(1);
     loadSettings();
+    wear(skin_);
 
     // Play at the sound card's own rate, so sound is converted once at most.
     int rate = 48000;
@@ -487,11 +489,15 @@ void App::drawList(View& v, Box b) {
 
 void App::drawMenu(Canvas& c) {
     c.fill(menu_.box, look_.panel);
-    for (size_t i = 0; i < menu_.items.size(); ++i) {
+    for (int i = 0; i < menu_.shown; ++i) {
         const Box r{menu_.box.x + 1, menu_.box.y + 1 + static_cast<float>(i) * kItem, menu_.box.w - 2, kItem};
-        const bool lit = static_cast<int>(i) == menu_.lit;
+        const int item = menu_.first + i, last = static_cast<int>(menu_.items.size()) - 1;
+        const bool lit = item == menu_.lit;
         if (lit) c.fill(r, look_.accent);
-        c.text(menu_.items[i].label, {r.x + 10, r.y, r.w - 20, r.h}, 14, lit ? look_.onAccent : look_.text);
+        c.text(menu_.items[static_cast<size_t>(item)].label, {r.x + 10, r.y, r.w - 20, r.h}, 14, lit ? look_.onAccent : look_.text);
+        const Box edge{r.x + r.w - 18, r.y, 14, r.h};
+        if (!i && item) c.icon(Icon::Fold, edge, lit ? look_.onAccent : look_.soft);
+        if (i == menu_.shown - 1 && item < last) c.icon(Icon::Unfold, edge, lit ? look_.onAccent : look_.soft);
     }
     c.frame(menu_.box, look_.soft);
 }
@@ -601,20 +607,26 @@ void App::handle(const SDL_Event& e) {
         break;
     case SDL_EVENT_TEXT_INPUT: if (typing_) type(e.text.text); break;
     case SDL_EVENT_KEY_UP: mods_ = e.key.mod; break;
-    case SDL_EVENT_WINDOW_FOCUS_GAINED: mods_ = SDL_GetModState(); break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        mods_ = SDL_GetModState();
+        for (const Skin& k : skins_) if (k.name == skin_ && !k.file.empty()) { wear(skin_); break; }     // you may have been editing it
+        break;
     case SDL_EVENT_KEY_DOWN: mods_ = e.key.mod; if (View* v = viewOf(e.key.windowID)) key(*v, e.key); break;
     case SDL_EVENT_MOUSE_MOTION: if (View* v = viewOf(e.motion.windowID)) mouse(*v, e); break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP: if (View* v = viewOf(e.button.windowID)) mouse(*v, e); break;
     case SDL_EVENT_MOUSE_WHEEL:
-        if (View* v = viewOf(e.wheel.windowID)) {
+        if (menu_.on) {
+            menu_.first = std::clamp(menu_.first - static_cast<int>(e.wheel.y), 0, static_cast<int>(menu_.items.size()) - menu_.shown);
+            dirty_ = true;
+        } else if (View* v = viewOf(e.wheel.windowID)) {
             if (v->list.h > 0 && v->list.has(v->mx, v->my)) scroll_ -= e.wheel.y * kRow * 3;
             else setVolume(volume_ + e.wheel.y * 0.04f);
             dirty_ = true;
         }
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
-    case SDL_EVENT_WINDOW_RESIZED: menu_.on = nullptr; dirty_ = true; break;
+    case SDL_EVENT_WINDOW_RESIZED: closeMenu(); dirty_ = true; break;
     case SDL_EVENT_DROP_FILE: addFiles({e.drop.data}); break;
     default:
         if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) {
@@ -636,11 +648,12 @@ void App::mouse(View& v, const SDL_Event& e) {
         if (echo) return;
     }
     if (menu_.on) {
-        const int over = menu_.on == &v && menu_.box.has(v.mx, v.my) ? static_cast<int>((v.my - menu_.box.y - 1) / kItem) : -1;
-        if (move) { if (over >= 0) menu_.lit = std::min(over, static_cast<int>(menu_.items.size()) - 1); return; }
+        const int over = menu_.on == &v && menu_.box.has(v.mx, v.my)
+            ? menu_.first + std::clamp(static_cast<int>((v.my - menu_.box.y - 1) / kItem), 0, menu_.shown - 1) : -1;
+        if (move) { if (over >= 0) lightMenu(over); return; }
         if (e.type == SDL_EVENT_MOUSE_BUTTON_UP) return;
         if (over >= 0) { pick(over); return; }
-        menu_.on = nullptr;                      // pressed somewhere else: that only shuts it
+        closeMenu();                             // pressed somewhere else: that only shuts it
         if (e.button.button != SDL_BUTTON_RIGHT) return;
     }
     const auto slideTo = [&](const Hot& h) { h.slide(std::clamp((v.mx - h.box.x - 5) / (h.box.w - 10), 0.0f, 1.0f)); };
@@ -679,6 +692,7 @@ void App::mouse(View& v, const SDL_Event& e) {
             openMenu(v, v.mx, v.my);
             break;
         }
+        if (!menu_.on) openSkins(v, v.mx, v.my); // anywhere but on a song
     }
     if (e.button.button != SDL_BUTTON_LEFT) return;
 
@@ -730,11 +744,11 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
     if (menu_.on) {
         const int n = static_cast<int>(menu_.items.size());
         switch (k.key) {
-        case SDLK_UP: menu_.lit = menu_.lit <= 0 ? n - 1 : menu_.lit - 1; return;
-        case SDLK_DOWN: menu_.lit = (menu_.lit + 1) % n; return;
+        case SDLK_UP: lightMenu(menu_.lit <= 0 ? n - 1 : menu_.lit - 1); return;
+        case SDLK_DOWN: lightMenu((menu_.lit + 1) % n); return;
         case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (menu_.lit >= 0) pick(menu_.lit); return;
         case SDLK_LSHIFT: case SDLK_RSHIFT: case SDLK_LCTRL: case SDLK_RCTRL: return;
-        default: menu_.on = nullptr; return;
+        default: closeMenu(); return;
         }
     }
     const auto go = [&](int row) {
@@ -816,6 +830,7 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
     case SDLK_S: if (ctrl) askSave(); else setShuffle(!shuffle_); return;
     case SDLK_R: if (!ctrl) nextLoop(); return;
     case SDLK_N: if (ctrl) clearList(); return;
+    case SDLK_T: if (!ctrl) nextSkin(shift ? -1 : 1); return;
     case SDLK_Q: if (ctrl) quit_ = true; return;
     case SDLK_F: if (ctrl) openFind(); else if (!popped_.canvas) fold(!folded_); return;
     case SDLK_J: if (!ctrl) openFind(); return;      // Winamp's "jump to file"
@@ -844,7 +859,7 @@ void App::listChanged() {
         for (const Track& t : list_.tracks()) if (marked_.count(t.id)) left.insert(t.id);
         marked_ = std::move(left);
     }
-    menu_.on = nullptr;
+    closeMenu();
     queueUp();
     current_ = now_.id ? list_.find(now_.id) : -1;
     selected_ = std::clamp(selected_, 0, std::max(0, list_.size() - 1));
@@ -995,6 +1010,7 @@ void App::openMenu(View& v, float x, float y) {
     if (all.empty()) return;
     const std::string n = std::to_string(all.size());
     const bool one = all.size() == 1;
+    closeMenu();
     menu_ = {};
     menu_.items.push_back({"Play", [this] { playAt(selected_); }});
     menu_.items.push_back({one ? "Play next" : "Play " + n + " next", [this] { playNext(); }});
@@ -1006,19 +1022,93 @@ void App::openMenu(View& v, float x, float y) {
         k.mod = SDL_KMOD_CTRL;
         key(main_, k);
     }});
+    placeMenu(v, x, y);
+}
+
+void App::openSkins(View& v, float x, float y) {
+    closeMenu();
+    menu_ = {};
+    skins_ = findSkins(home() + "skins");
+    for (const Skin& k : skins_) {
+        if (k.name == skin_) menu_.lit = static_cast<int>(menu_.items.size());
+        menu_.items.push_back({k.name, [this, n = k.name] { wear(n); }, [this, l = k.look] { look_ = l; }});
+    }
+    menu_.items.push_back({"Make your own...", [this] { makeSkin(); }, {}});
+    placeMenu(v, x, y);
+}
+
+void App::placeMenu(View& v, float x, float y) {
     float w = 0;
     for (const auto& i : menu_.items) w = std::max(w, v.canvas->textWidth(i.label, 14, Face::Sans) + 24);
-    const float h = static_cast<float>(menu_.items.size()) * kItem + 2;
+    const int n = static_cast<int>(menu_.items.size());
+    menu_.shown = std::clamp(static_cast<int>((v.canvas->height() - 4) / kItem), 1, n);
+    if (menu_.shown < n) w += 16;
+    w = std::min(w, v.canvas->width() - 4);
+    const float h = static_cast<float>(menu_.shown) * kItem + 2;
     menu_.box = {std::max(0.0f, std::min(x, v.canvas->width() - w - 2)), std::max(0.0f, std::min(y, v.canvas->height() - h - 2)), w, h};
     menu_.on = &v;
+    if (menu_.lit >= 0) lightMenu(menu_.lit);
+    dirty_ = true;
+}
+
+void App::lightMenu(int item) {
+    menu_.lit = std::clamp(item, 0, static_cast<int>(menu_.items.size()) - 1);
+    menu_.first = std::clamp(menu_.first, menu_.lit - menu_.shown + 1, menu_.lit);
+    if (const auto& light = menu_.items[static_cast<size_t>(menu_.lit)].light) light();
+    dirty_ = true;
+}
+
+void App::closeMenu() {
+    if (!menu_.on) return;
+    menu_.on = nullptr;
+    for (const Skin& k : skins_) if (k.name == skin_) look_ = k.look;     // back from any that was only being tried
     dirty_ = true;
 }
 
 void App::pick(int item) {
     const auto press = menu_.items[static_cast<size_t>(std::clamp(item, 0, static_cast<int>(menu_.items.size()) - 1))].press;
-    menu_.on = nullptr;
-    dirty_ = true;
+    closeMenu();
     press();
+}
+
+void App::wear(std::string skin) {
+    skins_ = findSkins(home() + "skins");
+    auto k = std::find_if(skins_.begin(), skins_.end(), [&](const Skin& s) { return s.name == skin; });
+    if (k == skins_.end()) k = skins_.begin();
+    skin_ = k->name;
+    look_ = k->look;
+    if (!k->trouble.empty()) say(k->name + ": " + k->trouble);
+    dirty_ = true;
+}
+
+void App::nextSkin(int by) {
+    if (skins_.empty()) return;
+    const int n = static_cast<int>(skins_.size());
+    const auto k = std::find_if(skins_.begin(), skins_.end(), [&](const Skin& s) { return s.name == skin_; });
+    wear(skins_[static_cast<size_t>((static_cast<int>(k - skins_.begin()) + by + n) % n)].name);
+    if (note_.compare(0, skin_.size(), skin_) != 0) say("Skin: " + skin_);
+}
+
+// A copy of the one you're wearing, in a file of its own, shown to you so you can edit it.
+void App::makeSkin() {
+    const auto k = std::find_if(skins_.begin(), skins_.end(), [&](const Skin& s) { return s.name == skin_; });
+    if (k == skins_.end() || home().empty()) return;
+    const auto taken = [&](const std::string& n) {
+        return std::any_of(skins_.begin(), skins_.end(), [&](const Skin& s) { return s.name == n; });
+    };
+    std::string name = "My skin";
+    for (int i = 2; taken(name); ++i) name = "My skin " + std::to_string(i);
+    std::istringstream in(k->text);
+    std::string out, line;
+    while (std::getline(in, line)) if (line.compare(0, 4, "name") != 0) out += line + '\n'; else out += "name = " + name + '\n';
+    std::error_code ec;
+    const fs::path folder = fs::u8path(home() + "skins"), file = folder / fs::u8path(name + ".txt");
+    fs::create_directories(folder, ec);
+    if (!fs::exists(file, ec)) std::ofstream(file, std::ios::binary) << out;
+    if (!fs::exists(file, ec)) { say("Couldn't make " + file.u8string()); return; }
+    wear(name);
+    say("Edit " + name + ".txt, then click back here");
+    showInFolder(file.u8string());
 }
 
 // Most Linux and BSD file managers will open the folder with the file picked out, if asked this way.
@@ -1438,6 +1528,7 @@ void App::loadSettings() {
         if (k == "left") { left_ = static_cast<int>(v); placed_ = true; }
         if (k == "top") top_ = static_cast<int>(v);
         if (k == "track") selected_ = static_cast<int>(v);
+        if (k == "skin") skin_ = line.substr(eq + 1);
         if (k == "shuffle") shuffle_ = v != 0;
         if (k == "repeat") loop_ = v == 1 ? Engine::All : v == 2 ? Engine::One : Engine::Once;
     }
@@ -1451,7 +1542,7 @@ void App::saveSettings() {
     out << "volume=" << volume_ << "\nwidth=" << static_cast<int>(main_.canvas ? main_.canvas->width() : 420)
         << "\nheight=" << (alone || !main_.canvas ? tall_ : static_cast<int>(main_.canvas->height())) << "\nfolded=" << (folded_ ? 1 : 0)
         << "\ntrack=" << (!remember_ ? lastTrack_ : current_ >= 0 ? current_ : selected_)
-        << "\nshuffle=" << (shuffle_ ? 1 : 0) << "\nrepeat=" << static_cast<int>(loop_) << '\n';
+        << "\nshuffle=" << (shuffle_ ? 1 : 0) << "\nrepeat=" << static_cast<int>(loop_) << "\nskin=" << skin_ << '\n';
     int x = 0, y = 0;                            // Wayland keeps windows' places to itself
     const char* driver = SDL_GetCurrentVideoDriver();
     if (main_.canvas && driver && std::string(driver) != "wayland" && SDL_GetWindowPosition(main_.canvas->window(), &x, &y)

@@ -4,6 +4,7 @@
 #include "Canvas.h"
 #include "Engine.h"
 #include "Playlist.h"
+#include "Skin.h"
 
 #include <atomic>
 #include <functional>
@@ -16,12 +17,6 @@
 #include <vector>
 
 namespace kwomo {
-
-struct Look {                                    // what a skin's text file will set
-    SDL_Color back{0x14, 0x10, 0x0c, 255}, panel{0x1f, 0x19, 0x13, 255}, line{0x4a, 0x3b, 0x2b, 255};
-    SDL_Color text{0xff, 0xde, 0xad, 255}, soft{0xc4, 0xaa, 0x85, 255}, accent{0xd4, 0x99, 0x5a, 255}, onAccent{0x14, 0x10, 0x0c, 255};
-    SDL_Color glass{0x04, 0x10, 0x0f, 255}, lit{0x8f, 0xf5, 0xdc, 255}, warm{0xff, 0xb3, 0x5c, 255}, unlit{0x2c, 0x5a, 0x51, 255}, dark{0x12, 0x34, 0x30, 255};
-};
 
 class App {
 public:
@@ -48,11 +43,12 @@ private:
         float mx = -1, my = -1;
     };
     struct Menu {                                // the one that opens where you right-click
-        struct Item { std::string label; std::function<void()> press; };
+        struct Item { std::string label; std::function<void()> press, light = {}; };    // light: when the mouse or keys come to it
         View* on = nullptr;                      // null while it's shut
         Box box;
         std::vector<Item> items;
         int lit = -1;
+        int first = 0, shown = 0;                // a long one scrolls
     };
     struct Past { std::vector<unsigned> ids; std::string name; unsigned on = 0; };     // a list as it was
 
@@ -94,6 +90,13 @@ private:
     void mark(int row, bool toggle, bool range);
     void markAll();
     void openMenu(View& v, float x, float y);
+    void openSkins(View& v, float x, float y);
+    void placeMenu(View& v, float x, float y);
+    void lightMenu(int item);
+    void closeMenu();
+    void wear(std::string skin);                 // a copy: finding the skins again throws the old names away
+    void nextSkin(int by);
+    void makeSkin();
     void pick(int item);
     void showInFolder(const std::string& path);
     void playNext();
@@ -126,7 +129,9 @@ private:
     bool silent_ = false;                        // the sound card is resting
     Uint64 quietSince_ = 0;
 
-    Look look_;
+    Look look_;                                  // on show: the skin you chose, or one being tried from the menu
+    std::string skin_ = "Receiver";
+    std::vector<Skin> skins_;
     Playlist list_;
     View main_, popped_;
     Now now_;

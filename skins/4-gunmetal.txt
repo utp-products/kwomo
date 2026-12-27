@@ -1,0 +1,18 @@
+# A kWomo skin. Change a color, save, and click back on kWomo to see it. Colors are the usual web ones, like #3fd0b2.
+name = Gunmetal
+
+# The window
+background     = #1a1c1e
+panel          = #25282b
+line           = #484e54
+text           = #e6e8ea
+quiet text     = #a8aeb4
+highlight      = #4a9cc4
+highlight text = #06141c
+
+# The display
+display        = #0a1822
+display text   = #9adcff
+lamp           = #ffc46b
+unlit          = #335468
+meter off      = #16303f
