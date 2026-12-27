@@ -1,0 +1,3 @@
+name = Fetch lyrics
+about = Gets the words to your whole list from lrclib.net, for Lyrics to show
+run = python3 fetch.py

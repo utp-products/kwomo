@@ -62,7 +62,7 @@ if(KWOMO_FFMPEG)
     endif()
 endif()
 # The ones that are programs of their own. They're only copied.
-set(PROGRAMS lyrics)
+set(PROGRAMS lyrics fetch-lyrics)
 foreach(p ${PROGRAMS})
     install(DIRECTORY modules/${p} DESTINATION lib/kwomo/modules)
     list(APPEND COPY_PROGRAMS COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/modules/${p} ${CMAKE_BINARY_DIR}/modules/${p})
@@ -81,6 +81,7 @@ add_test(NAME kwomo COMMAND kwomo_tests)
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND AND NOT Python3_VERSION VERSION_LESS 3.8)
     add_test(NAME lyrics COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/lyrics.py)
+    add_test(NAME fetch-lyrics COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fetch.py)
 endif()
 
 install(TARGETS kwomo DESTINATION bin)
@@ -112,7 +113,7 @@ set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION sound)
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)           # works out which SDL3 and FFmpeg it was built against
-set(CPACK_DEBIAN_PACKAGE_SUGGESTS python3)          # what the lyrics module runs on
+set(CPACK_DEBIAN_PACKAGE_SUGGESTS python3)          # what the lyrics modules run on
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS zenity)       # shows the Add and Save windows where the desktop doesn't
 if(NOT CPACK_DEBIAN_PACKAGE_RELEASE)
     set(CPACK_DEBIAN_PACKAGE_RELEASE 1)

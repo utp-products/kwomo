@@ -1468,10 +1468,13 @@ void App::turnOn(const std::string& id, int wide, int tall) {
         auto h = std::make_unique<Helper>();
         h->info = p;
         if (wide > 0 && tall > 0) { h->wide = std::clamp(wide, kLeast, 4000); h->tall = std::clamp(tall, 120, 4000); }
+        const std::string own = home() + "module-files/" + p.id; // apart from the module itself, so replacing that loses nothing
+        std::error_code ec;
+        fs::create_directories(fs::u8path(own), ec);
         std::string why;
         if (!h->program.start(p, why)) { say("Can't start " + p.name + ": " + why); return; }
         const char* version = SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_VERSION_STRING);
-        h->program.send("{\"event\":\"hello\",\"kwomo\":" + quoted(version ? version : "") + ",\"api\":1}");
+        h->program.send("{\"event\":\"hello\",\"kwomo\":" + quoted(version ? version : "") + ",\"api\":1,\"can\":[\"list\"],\"files\":" + quoted(own) + "}");
         helpers_.push_back(std::move(h));
         toldTrack_.clear();                      // says it all again, which does the others no harm
         lively_ = SDL_GetTicks() + 5000;
@@ -1506,10 +1509,7 @@ void App::tell(const std::string& line) {
 std::string App::trackLine() const {
     if (current_ < 0) return "{\"event\":\"track\"}";
     const Track& t = list_.at(current_);
-    char b[48];
-    std::snprintf(b, sizeof b, "%.3f}", std::max(0.0, now_.length > 0 ? now_.length : t.seconds));
-    return "{\"event\":\"track\",\"path\":" + quoted(t.path) + ",\"title\":" + quoted(t.title) + ",\"artist\":" + quoted(t.artist)
-        + ",\"album\":" + quoted(t.album) + ",\"seconds\":" + b;
+    return "{\"event\":\"track\"," + aboutSong(t, now_.length > 0 ? now_.length : t.seconds) + '}';
 }
 
 void App::helpersHear() {
@@ -1553,6 +1553,7 @@ void App::obey(Helper& h, const std::string& line) {
     double v = 0;
     if (what == "show") show(h, j);
     else if (what == "hide") shut(h);
+    else if (what == "list") { if (!number("from", v)) v = 0; h.program.send(listLine(list_, v)); }
     else if (what == "say") say(h.info.name + ": " + j.textOf("text"));
     else if (what == "play") { if (now_.state != Now::Playing && !list_.empty()) playPause(); }
     else if (what == "pause") { if (now_.state == Now::Playing) playPause(); }

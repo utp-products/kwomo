@@ -510,6 +510,26 @@ int main(int argc, char** argv) {
         check(readJson(quoted(odd), j) && j.text == odd, "quotes and back");
         check(quoted("caf\xe9.mp3") == "\"caf\\udce9.mp3\"" && quoted("\xed\xa0\x80") == "\"\\udced\\udca0\\udc80\"", "bytes that aren't UTF-8");
     }
+    {                                            // the list, a page at a time, as a module hears it
+        Playlist l;
+        std::ofstream names(dir / "many.m3u8");
+        for (int i = 0; i < 1100; ++i) { names << "song " << i << " \"x\".mp3\n"; }
+        names.close();
+        l.add((dir / "many.m3u8").u8string());
+        for (int i = 0; i < l.size(); ++i) l.at(i).artist = "Me";
+        Json j;
+        size_t heard = 0;
+        bool good = l.size() == 1100;
+        for (double from = 0; good && from < 1100; from = static_cast<double>(heard)) {
+            good = readJson(listLine(l, from), j) && j.get("songs") && !j.get("songs")->list.empty() && j.get("of")->number == 1100 && j.get("from")->number == from;
+            if (good) for (const Json& s : j.get("songs")->list) good &= s.textOf("path") == l.at(static_cast<int>(heard++)).path && s.textOf("artist") == "Me";
+        }
+        check(good && heard == 1100, "the whole list, in pages");
+        check(readJson(listLine(l, 5000), j) && j.get("songs")->list.empty() && readJson(listLine(l, -3), j) && j.get("from")->number == 0, "past either end of it");
+        check(readJson(listLine(Playlist(), 0), j) && j.get("songs")->list.empty(), "an empty list");
+        for (int i = 0; i < l.size(); ++i) l.at(i).title = std::string(20000, 'x');
+        check(listLine(l, 0).size() < (1 << 20), "long names don't make a page too long to send");
+    }
 #ifndef _WIN32
     {                                            // modules that are programs of their own
         const fs::path all = dir / "programs";

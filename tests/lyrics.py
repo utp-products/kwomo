@@ -1,4 +1,5 @@
 """Checks the lyrics module. Run by ctest."""
+import json
 import os
 import struct
 import subprocess
@@ -79,6 +80,25 @@ with tempfile.TemporaryDirectory() as d:
         lyrics.inside(os.path.join(d, "c.flac"))       # must not fall over
     put("a.lrc", "[00:01.00]Beside".encode())
     check(lyrics.beside(os.path.join(d, "a.flac")), [line(1, "Beside")], "a file beside the song")
+
+    base = lyrics.kept(os.path.join(d, "fetch-lyrics"), "AC/DC", "", "Who?")
+    check(os.path.relpath(base, d).split(os.sep), ["fetch-lyrics", "words", "ac_dc", "_", "who_"], "where fetched words are")
+    for name in ("..", ".", "", "../../x", "CON", "nul.txt", "a" * 999, "\U0001f3b5" * 200, "x\udce9", "end. "):
+        s = lyrics.safe(name)
+        check(bool(s) and s not in (".", "..") and "/" not in s and len(s.encode()) < 200 and s not in ("con", "nul.txt"), True, "a safe name for " + repr(name)[:20])
+    os.makedirs(os.path.dirname(base))
+    told = [{"event": "hello", "files": os.path.join(d, "lyrics")},
+            {"event": "track", "path": os.path.join(d, "none.mp3"), "title": "Who?", "artist": "AC/DC", "album": ""}, {"event": "time", "at": 1}]
+    talk = subprocess.Popen([sys.executable, os.path.join(module, "lyrics.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    for e in told[:2]:
+        talk.stdin.write(json.dumps(e) + "\n")
+    talk.stdin.flush()
+    talk.stdout.readline()
+    check(json.loads(talk.stdout.readline())["lines"][0], "No words for this one.", "none yet")
+    with open(base + ".txt", "w") as f:
+        f.write("Fetched")
+    said = talk.communicate(json.dumps(told[2]) + "\n")[0]
+    check(json.loads(said)["lines"], ["Fetched"], "shows them once they've been fetched")
 
     odd = os.path.join(os.fsencode(d), b"caf\xe9")
     try:

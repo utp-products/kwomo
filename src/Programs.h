@@ -2,6 +2,8 @@
 // Modules that are programs of their own, in any language. kWomo starts one, tells it what's playing and does what it asks,
 // a line of JSON at a time. modules/README.md has the whole conversation.
 
+#include "Playlist.h"
+
 #include <SDL3/SDL_process.h>
 
 #include <functional>
@@ -20,6 +22,10 @@ struct ProgramInfo {
 // Every folder with a module.txt in it, by name. The first with a name wins, and your own come first.
 std::vector<ProgramInfo> findPrograms();
 std::vector<ProgramInfo> findPrograms(const std::vector<std::string>& places);
+
+// What a module is told about a song, without the brackets, and a page of the list from there on.
+std::string aboutSong(const Track& t, double seconds);
+std::string listLine(const Playlist& list, double from);
 
 class Program {
 public:

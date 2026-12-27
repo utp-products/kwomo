@@ -15,8 +15,17 @@ A module can do anything a program you run can do, so only add ones you trust.
 
 Shows the words to what's playing. If they have times, it follows along, and clicking a line takes you to it.
 
-It looks for a `.lrc` or `.txt` file with the same name as the song, beside it, then for words inside an MP3 or FLAC. It only looks on
-your own computer. It needs Python 3.8 or later.
+It looks for a `.lrc` or `.txt` file with the same name as the song, beside it, then for words inside an MP3 or FLAC, then for
+what Fetch lyrics has saved. It only looks on your own computer. It needs Python 3.8 or later.
+
+## Fetch lyrics
+
+Goes through your whole list and gets the words from [lrclib.net](https://lrclib.net), for Lyrics to show. It goes at the pace that site asks
+for, so a thousand songs take ten minutes or more. Close its window to stop; it carries on from there next time. If you leave it on, it
+starts with kWomo and looks up only what's new.
+
+It sends the artist, title, album and length of each song, and nothing else. Songs that have words of their own are passed over. What it
+finds goes in its own folder, never among your music. It needs Python 3.8 or later.
 
 ## Make your own
 
@@ -28,7 +37,8 @@ about = Says what's playing
 run = python3 hello.py
 ```
 
-Put the folder in `~/.local/share/kwomo/modules`. If `run` starts with a file in the folder, that's what runs. There's no shell, so quotes
+Put the folder in `~/.local/share/kwomo/modules`. Anything it saves belongs in the folder kWomo gives it (`files`, below), not beside the
+program, so that replacing the module loses nothing. You may read another module's files, but only write your own. If `run` starts with a file in the folder, that's what runs. There's no shell, so quotes
 and `$` mean nothing special. The program starts in its own folder.
 
 This is all of `hello.py`:
@@ -49,7 +59,8 @@ what `flush=True` does). When the input ends, finish up: kWomo gives you a littl
 
 | Event | When | With it |
 |---|---|---|
-| `hello` | First, once | `kwomo`, its version. `api`, which is 1 |
+| `hello` | First, once | `kwomo`, its version. `api`, which is 1. `can`, the newer things it does (`list`). `files`, a folder for what you save |
+| `list` | You asked for it | `from`, `of` (how many there are in all), and `songs`, each with what `track` has. Up to 500 at a time |
 | `track` | Another track is on, or more is known about this one | `path`, `title`, `artist`, `album`, `seconds` (0 if it isn't known yet) |
 | `playing`, `paused` | It starts or pauses | `at`, in seconds |
 | `stopped` | Nothing is on | |
@@ -65,6 +76,7 @@ Any of these but `hello` can come twice, so don't count them. Pass over events y
 | `{"do": "hide"}` | Closes that window |
 | `{"do": "say", "text": "..."}` | Shows a short message in kWomo's window |
 | `{"do": "play"}`, `pause`, `next`, `previous` | What the buttons do |
+| `{"do": "list", "from": 0}` | Sends you the open list, starting there. Ask for the next part when one arrives |
 | `{"do": "seek", "at": 61.5}` | Goes to that second |
 | `{"do": "volume", "to": 0.5}` | 0 to 1 |
 

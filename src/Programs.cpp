@@ -1,11 +1,13 @@
 #include "Programs.h"
 
+#include "Json.h"
 #include "Modules.h"
 
 #include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -86,6 +88,21 @@ std::vector<ProgramInfo> findPrograms(const std::vector<std::string>& places) {
 }
 
 std::vector<ProgramInfo> findPrograms() { return findPrograms(modulePlaces()); }
+
+std::string aboutSong(const Track& t, double seconds) {
+    char b[48];
+    std::snprintf(b, sizeof b, "%.3f", std::max(0.0, seconds));
+    return "\"path\":" + quoted(t.path) + ",\"title\":" + quoted(t.title) + ",\"artist\":" + quoted(t.artist)
+        + ",\"album\":" + quoted(t.album) + ",\"seconds\":" + b;
+}
+
+std::string listLine(const Playlist& list, double from) {
+    const int first = from > 0 ? static_cast<int>(std::min<double>(from, list.size())) : 0;
+    std::string s = "{\"event\":\"list\",\"from\":" + std::to_string(first) + ",\"of\":" + std::to_string(list.size()) + ",\"songs\":[";
+    for (int i = first; i < list.size() && i < first + 500 && s.size() < kMost / 8; ++i)
+        s += (i > first ? ",{" : "{") + aboutSong(list.at(i), list.at(i).seconds) + '}';
+    return s + "]}";
+}
 
 bool Program::start(const ProgramInfo& what, std::string& why) {
     stop();

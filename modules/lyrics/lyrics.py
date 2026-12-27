@@ -1,4 +1,5 @@
-"""Lyrics for kWomo. The words come from a .lrc or .txt file beside the song, or from inside the song itself.
+"""Lyrics for kWomo. The words come from a .lrc or .txt file beside the song, from inside the song itself, or from what
+the Fetch lyrics module has saved.
 
 It only looks on your own computer. It never goes online.
 """
@@ -43,8 +44,25 @@ def decode(raw):
         return raw.decode("cp1252", "replace")
 
 
+def safe(name):
+    """As a file or folder name on any system."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f\ud800-\udfff]', "_", name.strip().casefold())
+    name = name.encode()[:180].decode("utf-8", "ignore").rstrip(". ")
+    if re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", name):
+        name = "_" + name
+    return name or "_"
+
+
+def kept(folder, artist, album, title):
+    """Where Fetch lyrics saves a song's words, less the ending. `folder` is its own."""
+    return os.path.join(folder, "words", safe(artist), safe(album), safe(title))
+
+
 def beside(path):
-    base = os.path.splitext(path)[0]
+    return read(os.path.splitext(path)[0])
+
+
+def read(base):
     for ending in (".lrc", ".LRC", ".txt"):
         try:
             with open(base + ending, "rb") as f:
@@ -153,11 +171,16 @@ def show(title, lines):
 
 
 def main():
-    on = None
+    on, missing, fetched = None, False, ""
     for line in sys.stdin:
         e = json.loads(line)
         if e["event"] == "hello":
             show("", ["Play something."])
+            if e.get("files"):
+                fetched = os.path.join(os.path.dirname(e["files"]), "fetch-lyrics")
+        if e["event"] == "time" and missing and (found := read(base)):      # it has just been fetched
+            missing = False
+            show(title, found)
         if e["event"] != "track" or "path" not in e:
             continue
         title = " - ".join(x for x in (e["artist"], e["title"]) if x)
@@ -165,7 +188,10 @@ def main():
             continue
         on = (e["path"], title)
         name = os.path.splitext(os.path.basename(e["path"]))[0] + ".lrc"
-        show(title, beside(e["path"]) or inside(e["path"]) or ["No words for this one.", "", "To add them, put a file called", name, "beside the song."])
+        base = kept(fetched, e["artist"], e.get("album", ""), e["title"])
+        found = beside(e["path"]) or inside(e["path"]) or (read(base) if fetched else [])
+        missing = bool(fetched) and not found
+        show(title, found or ["No words for this one.", "", "To add them, put a file called", name, "beside the song, or turn on Fetch lyrics."])
 
 
 if __name__ == "__main__":

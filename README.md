@@ -13,7 +13,7 @@ there's room.
 kWomo runs on its own, on any Linux desktop. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.11.0).** It has its first two modules. The welcome isn't in it yet.
+**This is an early build (0.11.0).** It has its first two modules. The welcome isn't in it yet. [See what's coming](ROADMAP.md).
 
 ## Install
 
@@ -61,6 +61,9 @@ Press **M** to turn one on or off. FFmpeg is the exception: it's always on if it
 
 **Lyrics** shows the words, from a `.lrc` or `.txt` file beside the song or from inside an MP3 or FLAC. If they have times, it follows along,
 and clicking a line takes you to it. It needs Python 3.8 or later, and never goes online.
+
+**Fetch lyrics** gets the words to your whole list from lrclib.net, for Lyrics to show. It sends only artist, title, album and length, and never
+touches your music.
 
 **FFmpeg** plays M4A, Ogg, Opus, WMA and more, using the FFmpeg already on your computer. It is built along with kWomo if
 FFmpeg's development files are there (see Build).
@@ -134,7 +137,7 @@ left alone, and so are two different files of the same song.
 | `src/Modules` | Finds modules and loads them |
 | `src/Programs`, `src/Json` | Runs the modules that are programs, and talks to them |
 | `modules/ffmpeg` | The FFmpeg module |
-| `modules/lyrics` | The lyrics module |
+| `modules/lyrics`, `modules/fetch-lyrics` | The lyrics modules |
 | `src/Engine` | Reads ahead on its own thread and joins the tracks. Knows nothing about windows |
 | `src/Tags` | Reads artist, title and album. Never writes to your music |
 | `src/Playlist` | The list, and the files that hold one |
