@@ -10,6 +10,10 @@ What's new in each version, newest first. A release's notes on GitHub come from 
 - Before you first turn on a module that goes online, kWomo shows what it says it sends, and where.
 - For modules of your own: a folder to keep files in, and a way to ask for the open list.
 
+**Fixed**
+
+- Double-clicking a line in Lyrics jumped twice, which repeated the first word or landed on another line.
+
 ## 0.11.0
 
 **New**

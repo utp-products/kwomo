@@ -1710,6 +1710,9 @@ void App::drawHelper(Helper& h) {
         const bool over = at >= 0 && touch.has(v.mx, v.my);
         c.text(k.text, r, kSize, !h.timed || lit || over ? look_.lit : mixed(0.72f));
         if (at >= 0) v.hot.push_back({Hot::Button, touch, Number + k.line, [this, &h, at] {
+            const Uint64 click = SDL_GetTicks();
+            if (h.jumped && click - h.jumped < 400) return;      // a double-click is one jump: the lines have moved by the second
+            h.jumped = click;
             if (now_.id) engine_->seek(std::min(at, std::max(0.0, now_.length)));
             h.yours = 0;
         }, {}, -1});
