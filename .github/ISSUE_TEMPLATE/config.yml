@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Make a skin
+    url: https://github.com/utp-products/kwomo/tree/main/skins
+    about: A skin is one text file. See them all, and how to make your own.
+  - name: Make a module
+    url: https://github.com/utp-products/kwomo/tree/main/modules
+    about: Any language that can read and print a line of text will do.

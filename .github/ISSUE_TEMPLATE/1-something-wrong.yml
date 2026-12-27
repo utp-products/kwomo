@@ -1,0 +1,60 @@
+name: Something's wrong
+description: kWomo skips, crashes, won't play a file, or does something you didn't expect.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what kWomo did instead. A screenshot helps if it's something you can see.
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again?
+      options:
+        - Every time
+        - Sometimes
+        - Only once so far
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: kWomo version
+      description: "`kwomo --version` prints it."
+      placeholder: 0.11.0
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Where did your copy come from?
+      options:
+        - The .deb from the releases page
+        - I built it myself
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      description: The system and its version, and your desktop if you know it.
+      placeholder: Debian 13, KDE Plasma on Wayland
+    validations:
+      required: true
+  - type: input
+    id: file
+    attributes:
+      label: What kind of file was it?
+      description: If it's about one song or playlist, say what kind. Please don't attach music unless it's yours to share.
+      placeholder: FLAC, 24-bit, 96 kHz
+  - type: textarea
+    id: output
+    attributes:
+      label: What kWomo says
+      description: |
+        Paste what `kwomo --modules` prints. If it crashed, start it from a terminal and add anything it says there.
+        The folder names can include your user name. Change it if you'd rather not share it.
+      render: text

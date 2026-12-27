@@ -1,0 +1,47 @@
+name: Run it on my system
+description: Ask for kWomo on Windows, macOS, Haiku, a BSD, or another Linux.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Look for your system in the open issues first. If it's there, add a thumbs up, or a comment if you can test.
+        We can't promise a date, or that every system will get a build. Someone who can test makes it much more likely.
+  - type: input
+    id: system
+    attributes:
+      label: Which system, and which version?
+      placeholder: Windows 11 25H2, Haiku R1/beta5, macOS 26, Fedora 43
+    validations:
+      required: true
+  - type: dropdown
+    id: processor
+    attributes:
+      label: Processor
+      options:
+        - Intel or AMD, 64-bit
+        - ARM, 64-bit (Apple silicon, Snapdragon, Raspberry Pi)
+        - Something else
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      description: None of these is needed to ask.
+      options:
+        - label: I can try test builds on this system.
+        - label: I can listen for gaps or clicks between tracks.
+        - label: I can build it from source.
+        - label: I know how software is packaged for this system.
+  - type: input
+    id: files
+    attributes:
+      label: What kinds of files is your music?
+      description: kWomo plays MP3, FLAC and WAV by itself. The others need FFmpeg, which is harder to include on some systems.
+      placeholder: Mostly M4A, some MP3
+  - type: textarea
+    id: tried
+    attributes:
+      label: Have you tried it already?
+      description: If you've tried to build or run it there, say how far you got, and paste any errors.

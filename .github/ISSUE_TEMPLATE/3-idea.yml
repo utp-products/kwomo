@@ -1,0 +1,27 @@
+name: An idea
+description: Something you wish kWomo did.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        kWomo stays small and quick, so most new things become [modules](https://github.com/utp-products/kwomo/tree/main/modules), which you
+        only have if you want them. You don't need to know which yours would be.
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you like to be able to do?
+      description: Tell us what you're after, more than how it should look.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it now?
+      description: Another player that does it well, or the way you get around it.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I'd like to try making this myself.
+        - label: I can try it out when there's something to try.
