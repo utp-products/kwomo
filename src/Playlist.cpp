@@ -123,7 +123,7 @@ int Playlist::add(Playlist&& other) {
     if (tracks_.empty()) name_ = other.name_;
     const int n = other.size();
     for (Track& t : other.tracks_) { t.id = next_++; tracks_.push_back(std::move(t)); }
-    other.clear();
+    other.tracks_.clear();
     return n;
 }
 
@@ -283,30 +283,86 @@ int Playlist::repeats() const {
 int Playlist::clearRepeats(unsigned keep) {
     std::vector<Track> left;
     for (Track& t : tracks_) {
-        if (left.empty() || left.back().path != t.path) left.push_back(std::move(t));
-        else if (t.id == keep) left.back() = std::move(t);
+        if (left.empty() || left.back().path != t.path) { left.push_back(std::move(t)); continue; }
+        if (t.id == keep) std::swap(left.back(), t);
+        const unsigned id = t.id;
+        aside_[id] = std::move(t);
     }
     const int gone = size() - static_cast<int>(left.size());
     tracks_ = std::move(left);
     return gone;
 }
 
-void Playlist::remove(int i) {
-    if (i >= 0 && i < size()) tracks_.erase(tracks_.begin() + i);
+void Playlist::remove(const std::vector<int>& which) {
+    std::vector<Track> left;
+    left.reserve(tracks_.size());
+    auto w = which.begin();
+    for (int i = 0; i < size(); ++i) {
+        while (w != which.end() && *w < i) ++w;
+        if (w != which.end() && *w == i) aside_[at(i).id] = std::move(at(i));
+        else left.push_back(std::move(at(i)));
+    }
+    tracks_ = std::move(left);
     if (tracks_.empty()) name_.clear();
 }
 
-void Playlist::move(int from, int to) {
-    if (from < 0 || to < 0 || from >= size() || to >= size() || from == to) return;
-    const auto b = tracks_.begin();
-    if (from < to) std::rotate(b + from, b + from + 1, b + to + 1);
-    else std::rotate(b + to, b + from, b + from + 1);
+void Playlist::gather(const std::vector<int>& which, int to, bool after) {
+    if (to < 0 || to >= size() || std::binary_search(which.begin(), which.end(), to)) return;
+    std::vector<Track> picked, all;
+    for (const int i : which) if (i >= 0 && i < size()) picked.push_back(std::move(at(i)));
+    all.reserve(tracks_.size());
+    const auto put = [&] { for (Track& t : picked) all.push_back(std::move(t)); };
+    for (int i = 0; i < size(); ++i) {
+        if (i == to && !after) put();
+        if (!std::binary_search(which.begin(), which.end(), i)) all.push_back(std::move(at(i)));
+        if (i == to && after) put();
+    }
+    tracks_ = std::move(all);
+}
+
+void Playlist::clear() {
+    for (Track& t : tracks_) aside_[t.id] = std::move(t);
+    tracks_.clear();
+    name_.clear();
+}
+
+std::vector<unsigned> Playlist::ids() const {
+    std::vector<unsigned> out;
+    out.reserve(tracks_.size());
+    for (const Track& t : tracks_) out.push_back(t.id);
+    return out;
+}
+
+void Playlist::restore(const std::vector<unsigned>& ids, const std::string& name) {
+    clear();
+    for (const unsigned id : ids) {
+        const auto t = aside_.find(id);
+        if (t == aside_.end()) continue;
+        tracks_.push_back(std::move(t->second));
+        aside_.erase(t);
+    }
+    name_ = name;
+}
+
+void Playlist::forget(const std::unordered_set<unsigned>& except) {
+    for (auto t = aside_.begin(); t != aside_.end();) t = except.count(t->first) ? std::next(t) : aside_.erase(t);
+}
+
+Track* Playlist::any(unsigned id) {
+    if (const int i = find(id); i >= 0) return &at(i);
+    const auto t = aside_.find(id);
+    return t == aside_.end() ? nullptr : &t->second;
 }
 
 double Playlist::seconds() const {
     double s = 0;
     for (const auto& t : tracks_) s += t.seconds;
     return s;
+}
+
+std::string fileUri(const std::string& path) {
+    const std::string p = fs::u8path(path).generic_u8string();
+    return (!p.empty() && p[0] == '/' ? "file://" : "file:///") + toUri(p);
 }
 
 bool Playlist::save(const std::string& path) const {

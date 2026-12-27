@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <atomic>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace kwomo {
@@ -34,13 +36,18 @@ public:
     int add(const std::string& path);
     int add(Playlist&& other);                   // everything in it, which keeps nothing
     void stopWhen(const std::atomic<bool>* flag) { stop_ = flag; }   // gives up adding once this is true
-    void remove(int i);
+    void remove(int i) { remove(std::vector<int>{i}); }
+    void remove(const std::vector<int>& which);  // in order, lowest first; so for gather
+    void gather(const std::vector<int>& which, int to, bool after);     // brings them together, just before or after this one
     // A repeat is the same file twice running. One that comes back later in the list was put there on purpose.
     int repeats() const;
     int clearRepeats(unsigned keep = 0);         // of each run, keeps this track if it's there, else the first
-    void move(int from, int to);
-    void clear() { tracks_.clear(); name_.clear(); }
-    void idsAfter(const Playlist& other) { next_ = std::max(next_, other.next_); }   // new tracks never reuse its ids
+    void clear();
+    // For undo. A track that leaves the list is kept aside, so the order it had is all there is to remember.
+    std::vector<unsigned> ids() const;
+    void restore(const std::vector<unsigned>& ids, const std::string& name);
+    void forget(const std::unordered_set<unsigned>& except);    // drops what was kept aside, but for these
+    Track* any(unsigned id);                     // in the list or kept aside; null if neither
     const std::string& name() const { return name_; }   // what the list calls itself, if it does
     double seconds() const;
 
@@ -52,11 +59,14 @@ private:
     int addXspf(const std::string& path);
     int addFile(const std::string& path);
     std::vector<Track> tracks_;
+    std::unordered_map<unsigned, Track> aside_;
     std::string name_;
     unsigned next_ = 1;
     mutable int near_ = 0;                       // where find() last looked: it is usually asked for the next one
     const std::atomic<bool>* stop_ = nullptr;
     bool stopped() const { return stop_ && *stop_; }
 };
+
+std::string fileUri(const std::string& path);    // file:///...
 
 } // namespace kwomo

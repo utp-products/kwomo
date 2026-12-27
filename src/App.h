@@ -12,6 +12,7 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace kwomo {
@@ -46,12 +47,22 @@ private:
         int focus = 0;                           // the control's name, or 0
         float mx = -1, my = -1;
     };
+    struct Menu {                                // the one that opens where you right-click
+        struct Item { std::string label; std::function<void()> press; };
+        View* on = nullptr;                      // null while it's shut
+        Box box;
+        std::vector<Item> items;
+        int lit = -1;
+    };
+    struct Past { std::vector<unsigned> ids; std::string name; unsigned on = 0; };     // a list as it was
+
     enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List, Find, Words, Repeats, Shuffle, Loop, Open, Clear, Scroll };
 
     void draw();
     void drawMain();
     void drawDisplay(Canvas& c, Box b);
     void drawList(View& v, Box b);
+    void drawMenu(Canvas& c);
     void button(View& v, Name n, Box b, const std::string& label, std::function<void()> press, bool strong = false);
     void iconButton(View& v, Name n, Box b, Icon i, std::function<void()> press, bool strong = false);
     void slider(View& v, Name n, Box b, float at, std::function<void(float)> slide);
@@ -73,11 +84,21 @@ private:
     void nextLoop();
     void playPause();
     void step(int by);
-    void removeSelected();
+    void removeChosen();
     void clearRepeats();
     void clearList();
-    void keepForUndo();
-    void undo();
+    void keep(bool nudging = false);             // before changing the list, so it can be put back
+    Past present() const;
+    void turnBack(std::vector<Past>& from, std::vector<Past>& to, const std::string& done, const std::string& none);
+    std::vector<int> chosen() const;             // what's marked, or the one you're on
+    void mark(int row, bool toggle, bool range);
+    void markAll();
+    void openMenu(View& v, float x, float y);
+    void pick(int item);
+    void showInFolder(const std::string& path);
+    void playNext();
+    void moved();                                // another track is playing
+    unsigned here() const { return nextOn_ ? resume_ : now_.id; }
     void openFind();
     void closeFind();
     void findAgain();
@@ -87,7 +108,7 @@ private:
     int trackAt(int row) const { return finding_ ? found_[static_cast<size_t>(row)] : row; }
     int rowOf(int track) const;
     void selectRow(int row);
-    void moveSelected(int by);
+    void moveChosen(int by);
     void select(int i);
     void fold(bool on);
     void popOut(bool on);
@@ -113,23 +134,36 @@ private:
     int repeats_ = 0;
     bool shuffle_ = false;
     Engine::Loop loop_ = Engine::Once;
+    std::vector<unsigned> plays_;                // ids, in the order the engine has them
+    std::vector<unsigned> upNext_;               // asked to play next. The first is on already if nextOn_
+    bool nextOn_ = false;
+    unsigned resume_ = 0;                        // where to carry on from after those
     std::vector<unsigned> order_;                // ids, in the order they'll play while shuffling
     std::mt19937 dice_{std::random_device{}()};
     bool finding_ = false, typing_ = false;      // looking for something; the keyboard writes in the box
     std::string words_;
     int from_ = 0;                               // where you were, in case nothing turns up
     std::vector<int> found_;                     // which tracks the list is showing, while finding
-    Playlist before_;                            // the list as it was, for one step back
-    bool canUndo_ = false;
+    std::vector<Past> past_, future_;            // for undo and redo
+    bool nudging_ = false;                       // the last change was a move by keyboard: more of the same is one step
+    std::unordered_set<unsigned> marked_;        // ids picked out with Shift, Ctrl or Ctrl+A
+    int anchor_ = 0;                             // where a Shift selection starts
+    Menu menu_;
+    std::thread shower_;                         // asks the file manager to show a file
     float scroll_ = 0;
     float grip_ = 0;                             // where on the scrollbar the mouse took hold
     float volume_ = 0.8f, seekTo_ = -1;
     bool folded_ = false, quit_ = false, dirty_ = true, remember_ = false, reveal_ = false;
     bool whole_ = false;                         // named a whole list or folder to start with
+    bool placed_ = false;                        // knows where the window was
+    int left_ = 0, top_ = 0;
     int tall_ = 0, wide_ = 0;                    // window size to go back to when unfolded
     int held_ = 0, dragRow_ = -1;                // what the mouse is holding
+    bool dragged_ = false, unmark_ = false;      // it moved something; letting go without moving leaves only this one marked
     View* heldIn_ = nullptr;
-    Uint64 clickAt_ = 0;
+    Uint64 clickAt_ = 0, pressedAt_ = 0;
+    Uint8 pressed_ = 0;
+    SDL_Keymod mods_ = SDL_KMOD_NONE;            // as they were when the event being handled happened
     int clickRow_ = -1;
     std::string note_;
     Uint64 noteUntil_ = 0;

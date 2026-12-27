@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 namespace kwomo {
 namespace {
 
-constexpr float kPad = 8, kGap = 6, kRow = 26, kFoot = 28, kButton = 32, kSeek = 16, kBar = 12;
+constexpr float kPad = 8, kGap = 6, kRow = 26, kFoot = 28, kButton = 32, kSeek = 16, kBar = 12, kItem = 25;
 constexpr int kLeast = 190;                      // narrowest useful window
 
 // The smaller the window, the less the display says.
@@ -50,7 +50,7 @@ std::string kilohertz(int hz) {
     return b;
 }
 
-enum Told { Length, Trouble, End, Opened, SaveAs, Tagged, Looked, Found };
+enum Told { Length, Trouble, End, Opened, SaveAs, Tagged, Looked, Found, Unshown };
 struct Tell { unsigned id = 0; double seconds = 0; std::string text; std::vector<std::string> files; Playlist list; };
 
 void SDLCALL feed(void* user, SDL_AudioStream* stream, int more, int) {
@@ -85,6 +85,7 @@ App::~App() {
     enough_ = true;
     if (adder_.joinable()) adder_.join();
     if (measurer_.joinable()) measurer_.join();
+    if (shower_.joinable()) shower_.join();
     if (engine_) saveSettings();
     SDL_DestroyAudioStream(sound_);              // stops the sound card before the engine goes
     engine_.reset();
@@ -109,7 +110,7 @@ static bool startAudio() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.5.1", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.6.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
@@ -146,6 +147,16 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
     main_.canvas = std::make_unique<Canvas>("kWomo", wide_, folded_ ? static_cast<int>(headHeight(stepWanted(static_cast<float>(wide_)))) : tall_);
     if (!main_.canvas->ok()) { why = SDL_GetError(); return false; }
     SDL_SetWindowMinimumSize(main_.canvas->window(), main_.canvas->toWindow(kLeast), main_.canvas->toWindow(headHeight(0)));
+    if (placed_) {                               // back where it was, if there's still a screen there
+        const SDL_Point middle{left_ + main_.canvas->toWindow(static_cast<float>(wide_)) / 2, top_ + 20};
+        int n = 0;
+        SDL_DisplayID* screens = SDL_GetDisplays(&n);
+        for (int i = 0; i < n; ++i) {
+            SDL_Rect r;
+            if (SDL_GetDisplayBounds(screens[i], &r) && SDL_PointInRect(&middle, &r)) SDL_SetWindowPosition(main_.canvas->window(), left_, top_);
+        }
+        SDL_free(screens);
+    }
 
     // One song opened from a file manager shouldn't wipe out the list you had. A whole list or folder takes its place.
     lastTrack_ = selected_;
@@ -206,6 +217,7 @@ void App::run() {
         now_ = engine_->now();
         if (now_.id != was.id || now_.state != was.state) {
             current_ = now_.id ? list_.find(now_.id) : -1;
+            if (now_.id != was.id) moved();
             if (current_ >= 0 && now_.id != was.id) {
                 reveal_ = true;
                 { std::lock_guard<std::mutex> l(soonLock_); soon_ = now_.id; soonPath_ = list_.at(current_).path; }
@@ -233,6 +245,7 @@ void App::draw() {
         popped_.hot.clear();
         c.begin(look_.back);
         drawList(popped_, {kPad, kPad, c.width() - 2 * kPad, c.height() - 2 * kPad});
+        if (menu_.on == &popped_) drawMenu(c);
         c.end();
     }
     reveal_ = false;
@@ -285,6 +298,7 @@ void App::drawMain() {
     y += kButton + kGap;
 
     if (!alone && c.height() - y > 60) drawList(v, {kPad, y, w, c.height() - y - kPad});
+    if (menu_.on == &main_) drawMenu(c);
     c.end();
 }
 
@@ -406,11 +420,14 @@ void App::drawList(View& v, Box b) {
         const Box r{in.x, in.y + static_cast<float>(row) * kRow - scroll_, in.w - (bar ? kBar : 0), kRow};
         if (r.y > in.y + in.h) break;
         const Track& t = list_.at(i);
-        const bool on = i == current_;
+        const bool on = i == current_, marked = marked_.count(t.id);
         if (on) c.fill(r, look_.accent);
+        else if (marked) c.fill(r, look_.line);
+        if (on && marked) c.fill({r.x, r.y, 4, r.h}, look_.text);
         if (i == selected_) c.frame(r, on ? look_.text : look_.accent, 1);
         const SDL_Color ink = on ? look_.onAccent : t.trouble.empty() ? look_.text : look_.soft;
-        const std::string len = t.trouble == kMissing ? "missing" : !t.trouble.empty() ? "won't play" : t.seconds > 0 ? clock(t.seconds) : "";
+        const bool waiting = !upNext_.empty() && !on && std::find(upNext_.begin(), upNext_.end(), t.id) != upNext_.end();
+        const std::string len = waiting ? "next" : t.trouble == kMissing ? "missing" : !t.trouble.empty() ? "won't play" : t.seconds > 0 ? clock(t.seconds) : "";
         const float lw = len.empty() ? 0 : c.textWidth(len, 13, Face::Sans) + 12;
         c.text(std::to_string(i + 1) + ". " + t.label(), {r.x + 8, r.y, r.w - 16 - lw, r.h}, 14, ink);
         c.text(len, {r.x, r.y, r.w - 8, r.h}, 13, ink, Face::Sans, Canvas::Right);
@@ -454,12 +471,29 @@ void App::drawList(View& v, Box b) {
         right -= rw + 4;
     }
     std::string foot = note_;
+    if (foot.empty() && marked_.size() > 1) {
+        double s = 0;
+        for (const Track& t : list_.tracks()) if (marked_.count(t.id)) s += t.seconds;
+        foot = std::to_string(marked_.size()) + " selected";
+        if (const std::string more = ", " + lengthOf(s); s > 0 && c.textWidth(foot + more, 13, Face::Sans) < right - x - 6) foot += more;
+    }
     if (foot.empty() && !list_.empty()) {
         foot = std::to_string(list_.size()) + (list_.size() == 1 ? " track" : " tracks");
         const std::string more = list_.seconds() > 0 ? ", " + lengthOf(list_.seconds()) + (measuring_ ? " so far" : "") : "";
         if (c.textWidth(foot + more, 13, Face::Sans) < right - x - 6) foot += more;
     }
     c.text(foot, {x + 4, y, right - x - 4, kFoot}, 13, look_.soft, Face::Sans, Canvas::Centre);
+}
+
+void App::drawMenu(Canvas& c) {
+    c.fill(menu_.box, look_.panel);
+    for (size_t i = 0; i < menu_.items.size(); ++i) {
+        const Box r{menu_.box.x + 1, menu_.box.y + 1 + static_cast<float>(i) * kItem, menu_.box.w - 2, kItem};
+        const bool lit = static_cast<int>(i) == menu_.lit;
+        if (lit) c.fill(r, look_.accent);
+        c.text(menu_.items[i].label, {r.x + 10, r.y, r.w - 20, r.h}, 14, lit ? look_.onAccent : look_.text);
+    }
+    c.frame(menu_.box, look_.soft);
 }
 
 void App::button(View& v, Name n, Box b, const std::string& label, std::function<void()> press, bool strong) {
@@ -500,7 +534,7 @@ void App::handle(const SDL_Event& e) {
         const std::unique_ptr<Tell> t(static_cast<Tell*>(e.user.data1));
         const int i = list_.find(t->id);
         switch (e.user.code) {
-        case Length: if (i >= 0) { list_.at(i).seconds = t->seconds; list_.at(i).trouble.clear(); } break;
+        case Length: if (Track* k = list_.any(t->id)) { k->seconds = t->seconds; k->trouble.clear(); } break;
         case Trouble:
             if (i >= 0) { list_.at(i).trouble = t->text; say("Skipped " + list_.at(i).label() + ": " + t->text); }
             if (t->text == kMissing && std::all_of(list_.tracks().rbegin(), list_.tracks().rend(), [](const Track& k) { return k.trouble == kMissing; }))
@@ -512,12 +546,12 @@ void App::handle(const SDL_Event& e) {
             look();                                      // in case the list grew meanwhile
             break;
         case Tagged:
-            if (i >= 0 && !t->files[0].empty()) {
-                Track& k = list_.at(i);
+            if (Track* found = t->files[0].empty() ? nullptr : list_.any(t->id)) {
+                Track& k = *found;
                 k.title = t->files[0];
                 k.artist = t->files[1];
                 k.album = t->files[2];
-                if (i == current_) SDL_SetWindowTitle(main_.canvas->window(), (k.label() + " - kWomo").c_str());
+                if (i >= 0 && i == current_) SDL_SetWindowTitle(main_.canvas->window(), (k.label() + " - kWomo").c_str());
             }
             break;
         case Opened: addFiles(t->files, t->id != 0); break;
@@ -527,14 +561,18 @@ void App::handle(const SDL_Event& e) {
             const bool any = !t->list.empty(), instead = t->id && any, had = !list_.empty();
             if (instead) {
                 if (finding_) closeFind();
-                if (had) keepForUndo();
+                if (had) keep();
                 engine_->stop();
                 now_ = {};
                 list_.clear();
                 selected_ = 0;
                 scroll_ = 0;
                 playFirst_ = true;
-            } else if (any) canUndo_ = false;
+            } else if (any && had) {
+                const bool was = remember_;
+                keep();
+                remember_ = was;
+            }
             if (any && (instead || whole_ || !playFirst_)) remember_ = true;
             const bool first = list_.empty();
             const int n = list_.add(std::move(t->list));
@@ -548,6 +586,9 @@ void App::handle(const SDL_Event& e) {
             break;
         }
         case SaveAs: saveTo(t->text); break;
+        case Unshown:                            // no file manager answered: the folder will have to do
+            if (!SDL_OpenURL(fileUri(fs::u8path(t->text).parent_path().u8string()).c_str())) say("Can't open the folder: " + std::string(SDL_GetError()));
+            break;
         }
         dirty_ = true;
         return;
@@ -559,7 +600,9 @@ void App::handle(const SDL_Event& e) {
         else quit_ = true;
         break;
     case SDL_EVENT_TEXT_INPUT: if (typing_) type(e.text.text); break;
-    case SDL_EVENT_KEY_DOWN: if (View* v = viewOf(e.key.windowID)) key(*v, e.key); break;
+    case SDL_EVENT_KEY_UP: mods_ = e.key.mod; break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED: mods_ = SDL_GetModState(); break;
+    case SDL_EVENT_KEY_DOWN: mods_ = e.key.mod; if (View* v = viewOf(e.key.windowID)) key(*v, e.key); break;
     case SDL_EVENT_MOUSE_MOTION: if (View* v = viewOf(e.motion.windowID)) mouse(*v, e); break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP: if (View* v = viewOf(e.button.windowID)) mouse(*v, e); break;
@@ -570,6 +613,8 @@ void App::handle(const SDL_Event& e) {
             dirty_ = true;
         }
         break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+    case SDL_EVENT_WINDOW_RESIZED: menu_.on = nullptr; dirty_ = true; break;
     case SDL_EVENT_DROP_FILE: addFiles({e.drop.data}); break;
     default:
         if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) {
@@ -584,6 +629,20 @@ void App::mouse(View& v, const SDL_Event& e) {
     v.mx = v.canvas->fromWindow(move ? e.motion.x : e.button.x);
     v.my = v.canvas->fromWindow(move ? e.motion.y : e.button.y);
     dirty_ = true;
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) { // some window managers have SDL report one press twice, sooner than any hand could
+        const bool echo = e.button.button == pressed_ && e.button.timestamp - pressedAt_ < 45 * SDL_NS_PER_MS;
+        pressed_ = e.button.button;
+        pressedAt_ = e.button.timestamp;
+        if (echo) return;
+    }
+    if (menu_.on) {
+        const int over = menu_.on == &v && menu_.box.has(v.mx, v.my) ? static_cast<int>((v.my - menu_.box.y - 1) / kItem) : -1;
+        if (move) { if (over >= 0) menu_.lit = std::min(over, static_cast<int>(menu_.items.size()) - 1); return; }
+        if (e.type == SDL_EVENT_MOUSE_BUTTON_UP) return;
+        if (over >= 0) { pick(over); return; }
+        menu_.on = nullptr;                      // pressed somewhere else: that only shuts it
+        if (e.button.button != SDL_BUTTON_RIGHT) return;
+    }
     const auto slideTo = [&](const Hot& h) { h.slide(std::clamp((v.mx - h.box.x - 5) / (h.box.w - 10), 0.0f, 1.0f)); };
 
     if (move) {
@@ -592,10 +651,13 @@ void App::mouse(View& v, const SDL_Event& e) {
             if (finding_) return;                // the neighbours aren't really neighbours
             for (const Hot& h : v.hot)
                 if (h.kind == Hot::Row && h.row != dragRow_ && h.box.has(v.mx, v.my)) {
-                    canUndo_ = false;
-                    remember_ = true;
-                    list_.move(dragRow_, h.row);
-                    selected_ = dragRow_ = h.row;
+                    const std::vector<int> all = chosen();
+                    if (std::binary_search(all.begin(), all.end(), h.row)) break;
+                    if (!dragged_) keep();
+                    dragged_ = true;
+                    const unsigned id = list_.at(dragRow_).id;
+                    list_.gather(all, h.row, h.row > dragRow_);
+                    selected_ = anchor_ = dragRow_ = list_.find(id);
                     clickRow_ = -1;
                     listChanged();
                     break;
@@ -609,6 +671,15 @@ void App::mouse(View& v, const SDL_Event& e) {
         }
         return;
     }
+    if (e.button.button == SDL_BUTTON_RIGHT && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && !held_) {
+        for (const Hot& h : v.hot) {
+            if (h.kind != Hot::Row || !h.box.has(v.mx, v.my)) continue;
+            if (marked_.count(list_.at(h.row).id)) select(h.row);
+            else mark(h.row, false, false);
+            openMenu(v, v.mx, v.my);
+            break;
+        }
+    }
     if (e.button.button != SDL_BUTTON_LEFT) return;
 
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
@@ -621,10 +692,16 @@ void App::mouse(View& v, const SDL_Event& e) {
             heldIn_ = &v;
             if (h.kind == Hot::Slider) slideTo(h);
             if (h.kind == Hot::Row) {
-                select(h.row);
+                const int row = h.row;
+                const SDL_Keymod with = mods_;
+                const bool ctrl = with & (SDL_KMOD_CTRL | SDL_KMOD_GUI), shift = with & SDL_KMOD_SHIFT;
+                unmark_ = !ctrl && !shift && marked_.count(list_.at(row).id);     // maybe about to drag them all
+                if (unmark_) select(row);
+                else mark(row, ctrl, shift);
+                dragged_ = false;
                 const Uint64 t = SDL_GetTicks();
-                if (clickRow_ == h.row && t - clickAt_ < 450) { clickRow_ = -1; playAt(h.row); }
-                else { clickRow_ = h.row; clickAt_ = t; dragRow_ = h.row; }
+                if (!ctrl && !shift && clickRow_ == row && t - clickAt_ < 450) { clickRow_ = -1; mark(row, false, false); playAt(row); }
+                else { clickRow_ = ctrl || shift ? -1 : row; clickAt_ = t; if (!ctrl && !shift) dragRow_ = row; }
             }
             break;
         }
@@ -634,7 +711,9 @@ void App::mouse(View& v, const SDL_Event& e) {
     const bool here = heldIn_ == &v;
     held_ = None;
     heldIn_ = nullptr;
+    if (dragRow_ >= 0 && unmark_ && !dragged_) mark(dragRow_, false, false);
     dragRow_ = -1;
+    unmark_ = false;
     if (was == Seek && seekTo_ >= 0) { engine_->seek(static_cast<double>(seekTo_) * now_.length); seekTo_ = -1; }
     if (!was || !here) return;
     for (const Hot& h : v.hot)
@@ -648,6 +727,26 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
     for (const Hot& h : v.hot) if (v.focus && h.name == v.focus) { on = &h; break; }
     const float nudge = k.key == SDLK_LEFT ? -1.0f : 1.0f;
 
+    if (menu_.on) {
+        const int n = static_cast<int>(menu_.items.size());
+        switch (k.key) {
+        case SDLK_UP: menu_.lit = menu_.lit <= 0 ? n - 1 : menu_.lit - 1; return;
+        case SDLK_DOWN: menu_.lit = (menu_.lit + 1) % n; return;
+        case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (menu_.lit >= 0) pick(menu_.lit); return;
+        case SDLK_LSHIFT: case SDLK_RSHIFT: case SDLK_LCTRL: case SDLK_RCTRL: return;
+        default: menu_.on = nullptr; return;
+        }
+    }
+    const auto go = [&](int row) {
+        if (!rows()) return;
+        row = std::clamp(row, 0, rows() - 1);
+        shift ? mark(trackAt(row), false, true) : selectRow(row);
+    };
+    const auto menuHere = [&] {
+        const int row = rowOf(selected_);
+        if (row >= 0 && v.list.h > 0) openMenu(v, v.list.x + 40, std::clamp(v.list.y + static_cast<float>(row + 1) * kRow - scroll_, v.list.y, v.list.y + v.list.h));
+    };
+
     if (typing_ && !ctrl) switch (k.key) {       // letters arrive on their own; these are the keys that aren't letters
     case SDLK_BACKSPACE:
         while (!words_.empty() && (static_cast<unsigned char>(words_.back()) & 0xC0) == 0x80) words_.pop_back();
@@ -657,7 +756,8 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
     case SDLK_RETURN:
     case SDLK_KP_ENTER: if (!found_.empty()) { playAt(selected_); closeFind(); } return;
     case SDLK_TAB: typing_ = false; v.focus = List; return;
-    case SDLK_ESCAPE:
+    case SDLK_DELETE: if (marked_.empty()) return; break;
+    case SDLK_ESCAPE: case SDLK_APPLICATION: case SDLK_F10:
     case SDLK_UP: case SDLK_DOWN: case SDLK_PAGEUP: case SDLK_PAGEDOWN:
     case SDLK_MEDIA_PLAY_PAUSE: case SDLK_MEDIA_PLAY: case SDLK_MEDIA_PAUSE: case SDLK_MEDIA_NEXT_TRACK: case SDLK_MEDIA_PREVIOUS_TRACK: break;
     default: return;
@@ -687,20 +787,26 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
         if (on && on->kind == Hot::Button) { const auto press = on->press; if (!k.repeat) press(); }
         else playAt(selected_);
         return;
-    case SDLK_ESCAPE: v.focus = None; if (finding_) closeFind(); return;
+    case SDLK_ESCAPE:                            // one thing at a time
+        v.focus = None;
+        if (!marked_.empty()) marked_.clear();
+        else if (finding_) closeFind();
+        return;
+    case SDLK_APPLICATION: menuHere(); return;
+    case SDLK_F10: if (shift) menuHere(); return;
     case SDLK_LEFT:
     case SDLK_RIGHT:
         if (ctrl) step(static_cast<int>(nudge));
         else if (v.focus == Volume) setVolume(volume_ + nudge * 0.05f);
         else if (now_.id) engine_->seek(std::max(0.0, now_.seconds + static_cast<double>(nudge) * (shift ? 30 : 5)));
         return;
-    case SDLK_UP: alt ? moveSelected(-1) : selectRow(rowOf(selected_) - 1); reveal_ = false; return;
-    case SDLK_DOWN: alt ? moveSelected(1) : selectRow(rowOf(selected_) + 1); reveal_ = false; return;
-    case SDLK_PAGEUP: selectRow(rowOf(selected_) - 10); return;
-    case SDLK_PAGEDOWN: selectRow(rowOf(selected_) + 10); return;
-    case SDLK_HOME: selectRow(0); return;
-    case SDLK_END: selectRow(rows() - 1); return;
-    case SDLK_DELETE: removeSelected(); return;
+    case SDLK_UP: alt ? moveChosen(-1) : go(rowOf(selected_) - 1); reveal_ = false; return;
+    case SDLK_DOWN: alt ? moveChosen(1) : go(rowOf(selected_) + 1); reveal_ = false; return;
+    case SDLK_PAGEUP: go(rowOf(selected_) - 10); return;
+    case SDLK_PAGEDOWN: go(rowOf(selected_) + 10); return;
+    case SDLK_HOME: go(0); return;
+    case SDLK_END: go(rows() - 1); return;
+    case SDLK_DELETE: removeChosen(); return;
     case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS: setVolume(volume_ + 0.05f); return;
     case SDLK_MINUS: case SDLK_KP_MINUS: setVolume(volume_ - 0.05f); return;
     case SDLK_MEDIA_PLAY_PAUSE: case SDLK_MEDIA_PLAY: case SDLK_MEDIA_PAUSE: playPause(); return;
@@ -713,7 +819,19 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
     case SDLK_Q: if (ctrl) quit_ = true; return;
     case SDLK_F: if (ctrl) openFind(); else if (!popped_.canvas) fold(!folded_); return;
     case SDLK_J: if (!ctrl) openFind(); return;      // Winamp's "jump to file"
-    case SDLK_Z: if (ctrl) undo(); return;
+    case SDLK_A: if (ctrl) markAll(); return;
+    case SDLK_C: if (ctrl && !chosen().empty()) {
+            std::string all;
+            for (const int i : chosen()) all += (all.empty() ? "" : "\n") + list_.at(i).path;
+            const size_t n = chosen().size();
+            say(!SDL_SetClipboardText(all.c_str()) ? "Couldn't copy" : n == 1 ? "Copied its path" : "Copied " + std::to_string(n) + " paths");
+        }
+        return;
+    case SDLK_Z:
+        if (ctrl && !shift) turnBack(past_, future_, "Undone. Ctrl+Y does it again", "Nothing to undo");
+        else if (ctrl) turnBack(future_, past_, "Done again", "Nothing to redo");
+        return;
+    case SDLK_Y: if (ctrl) turnBack(future_, past_, "Done again", "Nothing to redo"); return;
     default: return;
     }
 }
@@ -721,6 +839,12 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
 // ---------------------------------------------------------------- doing things
 
 void App::listChanged() {
+    if (!marked_.empty()) {                      // forget the ones that have gone
+        std::unordered_set<unsigned> left;
+        for (const Track& t : list_.tracks()) if (marked_.count(t.id)) left.insert(t.id);
+        marked_ = std::move(left);
+    }
+    menu_.on = nullptr;
     queueUp();
     current_ = now_.id ? list_.find(now_.id) : -1;
     selected_ = std::clamp(selected_, 0, std::max(0, list_.size() - 1));
@@ -734,11 +858,11 @@ void App::listChanged() {
 void App::queueUp() {
     std::vector<Item> q;
     q.reserve(static_cast<size_t>(list_.size()));
-    if (!shuffle_) {
-        for (const Track& t : list_.tracks()) q.push_back({t.id, t.path});
-    } else {
-        std::unordered_map<unsigned, const Track*> left;
-        for (const Track& t : list_.tracks()) left[t.id] = &t;
+    plays_.clear();
+    std::unordered_map<unsigned, const Track*> left;
+    if (shuffle_ || !upNext_.empty()) for (const Track& t : list_.tracks()) left[t.id] = &t;
+    if (!shuffle_) plays_ = list_.ids();
+    else {
         std::vector<unsigned> kept;
         for (const unsigned id : order_) if (left.count(id)) kept.push_back(id);
         std::vector<unsigned> added;
@@ -747,10 +871,23 @@ void App::queueUp() {
         order_ = std::move(kept);
         if (!added.empty()) {                    // new ones land anywhere among those still to come
             order_.insert(order_.end(), added.begin(), added.end());
-            const auto at = std::find(order_.begin(), order_.end(), now_.id);
+            const auto at = std::find(order_.begin(), order_.end(), here());
             std::shuffle(at == order_.end() ? order_.begin() : at + 1, order_.end(), dice_);
         }
-        for (const unsigned id : order_) q.push_back({id, left[id]->path});
+        plays_ = order_;
+    }
+    if (upNext_.empty()) {
+        if (!shuffle_) for (const Track& t : list_.tracks()) q.push_back({t.id, t.path});
+        else for (const unsigned id : plays_) q.push_back({id, left[id]->path});
+    } else {                                     // those asked for go in after where you are, and then it carries on from there
+        const unsigned first = upNext_.front();
+        upNext_.erase(std::remove_if(upNext_.begin(), upNext_.end(), [&](unsigned id) { return !left.count(id); }), upNext_.end());
+        if (upNext_.empty() || upNext_.front() != first) nextOn_ = false;
+        const std::unordered_set<unsigned> early(upNext_.begin(), upNext_.end());
+        plays_.erase(std::remove_if(plays_.begin(), plays_.end(), [&](unsigned id) { return early.count(id) > 0; }), plays_.end());
+        const auto at = std::find(plays_.begin(), plays_.end(), here());
+        plays_.insert(at == plays_.end() ? plays_.begin() : at + 1, upNext_.begin(), upNext_.end());
+        for (const unsigned id : plays_) q.push_back({id, left[id]->path});
     }
     engine_->setQueue(std::move(q), loop_);
 }
@@ -758,6 +895,7 @@ void App::queueUp() {
 void App::setShuffle(bool on) {
     shuffle_ = on;
     order_.clear();
+    if (nextOn_) { upNext_.erase(upNext_.begin()); nextOn_ = false; resume_ = now_.id; }
     if (on && now_.id) order_.push_back(now_.id);    // this one first, then the rest in any order
     queueUp();
     say(on ? "Shuffle on" : "Shuffle off");
@@ -769,6 +907,49 @@ void App::nextLoop() {
     say(loop_ == Engine::Once ? "Repeat off" : loop_ == Engine::All ? "Repeating the list" : "Repeating this track");
 }
 
+// Plays these after the current track, then carries on from where it was. The list you see doesn't move.
+void App::playNext() {
+    std::vector<unsigned> ids;
+    for (const int i : chosen()) if (list_.at(i).id != now_.id) ids.push_back(list_.at(i).id);
+    if (ids.empty()) return;
+    const std::string what = ids.size() == 1 ? list_.at(list_.find(ids[0])).label() : std::to_string(ids.size()) + " tracks";
+    const bool start = !now_.id || now_.state == Now::Stopped;
+    if (start) {
+        playAt(list_.find(ids[0]));
+        ids.erase(ids.begin());
+        if (ids.empty()) return;
+        resume_ = plays_.empty() ? 0 : list_.at(selected_).id;
+    }
+    const auto keepFirst = upNext_.begin() + (nextOn_ ? 1 : 0);
+    upNext_.erase(std::remove_if(keepFirst, upNext_.end(), [&](unsigned id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); }), upNext_.end());
+    upNext_.insert(upNext_.end(), ids.begin(), ids.end());
+    if (!start) queueUp();
+    say(loop_ == Engine::One ? "Next, once Repeat 1 is off: " + what : "Next: " + what);
+    dirty_ = true;
+}
+
+void App::moved() {
+    if (upNext_.empty()) { resume_ = now_.id; return; }
+    const auto p = now_.id ? std::find(upNext_.begin(), upNext_.end(), now_.id) : upNext_.end();
+    if (p != upNext_.end()) {
+        upNext_.erase(upNext_.begin(), p);
+        nextOn_ = true;
+    } else {
+        if (nextOn_) {
+            if (shuffle_) {                      // it's been played, so it goes among those that have
+                const unsigned done = upNext_.front();
+                order_.erase(std::remove(order_.begin(), order_.end(), done), order_.end());
+                const auto at = std::find(order_.begin(), order_.end(), resume_);
+                order_.insert(at == order_.end() ? order_.begin() : at + 1, done);
+            }
+            upNext_.erase(upNext_.begin());
+            nextOn_ = false;
+        }
+        if (now_.id) resume_ = now_.id;
+    }
+    queueUp();
+}
+
 int App::rowOf(int track) const {
     if (!finding_) return track;
     const auto at = std::lower_bound(found_.begin(), found_.end(), track);
@@ -776,7 +957,100 @@ int App::rowOf(int track) const {
 }
 
 void App::selectRow(int row) {
-    if (rows()) select(trackAt(std::clamp(row, 0, rows() - 1)));
+    if (rows()) mark(trackAt(std::clamp(row, 0, rows() - 1)), false, false);
+}
+
+std::vector<int> App::chosen() const {
+    std::vector<int> out;
+    if (!marked_.empty()) {
+        for (int i = 0; i < list_.size(); ++i) if (marked_.count(list_.at(i).id)) out.push_back(i);
+    } else if (!list_.empty() && rowOf(selected_) >= 0) out.push_back(selected_);
+    return out;
+}
+
+// Goes to a track: alone, or with Ctrl as well as what's marked, or with Shift and everything between.
+void App::mark(int i, bool toggle, bool range) {
+    nudging_ = false;
+    if (range) {
+        const int from = rowOf(std::clamp(anchor_, 0, list_.size() - 1)), to = rowOf(i);
+        marked_.clear();
+        for (int r = std::max(0, std::min(from, to)); r <= std::max(from, to); ++r) marked_.insert(list_.at(trackAt(r)).id);
+    } else if (toggle) {
+        const unsigned id = list_.at(i).id;
+        if (marked_.empty() && rowOf(selected_) >= 0 && selected_ != i) marked_.insert(list_.at(selected_).id);
+        if (!marked_.erase(id)) marked_.insert(id);
+    } else marked_.clear();
+    if (!range) anchor_ = i;
+    select(i);
+}
+
+void App::markAll() {
+    marked_.clear();
+    for (int r = 0; r < rows(); ++r) marked_.insert(list_.at(trackAt(r)).id);
+    dirty_ = true;
+}
+
+void App::openMenu(View& v, float x, float y) {
+    const std::vector<int> all = chosen();
+    if (all.empty()) return;
+    const std::string n = std::to_string(all.size());
+    const bool one = all.size() == 1;
+    menu_ = {};
+    menu_.items.push_back({"Play", [this] { playAt(selected_); }});
+    menu_.items.push_back({one ? "Play next" : "Play " + n + " next", [this] { playNext(); }});
+    menu_.items.push_back({one ? "Remove" : "Remove " + n, [this] { removeChosen(); }});
+    menu_.items.push_back({"Show in file manager", [this] { showInFolder(list_.at(selected_).path); }});
+    menu_.items.push_back({one ? "Copy file path" : "Copy " + n + " file paths", [this] {
+        SDL_KeyboardEvent k{};
+        k.key = SDLK_C;
+        k.mod = SDL_KMOD_CTRL;
+        key(main_, k);
+    }});
+    float w = 0;
+    for (const auto& i : menu_.items) w = std::max(w, v.canvas->textWidth(i.label, 14, Face::Sans) + 24);
+    const float h = static_cast<float>(menu_.items.size()) * kItem + 2;
+    menu_.box = {std::max(0.0f, std::min(x, v.canvas->width() - w - 2)), std::max(0.0f, std::min(y, v.canvas->height() - h - 2)), w, h};
+    menu_.on = &v;
+    dirty_ = true;
+}
+
+void App::pick(int item) {
+    const auto press = menu_.items[static_cast<size_t>(std::clamp(item, 0, static_cast<int>(menu_.items.size()) - 1))].press;
+    menu_.on = nullptr;
+    dirty_ = true;
+    press();
+}
+
+// Most Linux and BSD file managers will open the folder with the file picked out, if asked this way.
+void App::showInFolder(const std::string& path) {
+    if (shower_.joinable()) shower_.join();
+    shower_ = std::thread([this, path] {
+        bool shown = false;
+#if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE)
+        std::string uri = "array:string:";
+        for (const char c : fileUri(path)) c == ',' ? uri += "%2C" : uri += c;     // dbus-send would split it there
+        const char* ask[] = {"dbus-send", "--session", "--print-reply", "--reply-timeout=5000", "--dest=org.freedesktop.FileManager1",
+                             "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems", uri.c_str(), "string:", nullptr};
+        const SDL_PropertiesID p = SDL_CreateProperties();
+        SDL_SetPointerProperty(p, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, ask);
+        SDL_SetNumberProperty(p, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_NULL);
+        SDL_SetNumberProperty(p, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+        if (SDL_Process* asked = SDL_CreateProcessWithProperties(p)) {
+            int code = 1;
+            shown = SDL_WaitProcess(asked, true, &code) && code == 0;
+            SDL_DestroyProcess(asked);
+        }
+        SDL_DestroyProperties(p);
+#endif
+        if (shown) return;
+        SDL_Event e{};
+        e.type = events_;
+        e.user.code = Unshown;
+        auto* t = new Tell;
+        t->text = path;
+        e.user.data1 = t;
+        if (!SDL_PushEvent(&e)) delete t;
+    });
 }
 
 void App::openFind() {
@@ -803,6 +1077,7 @@ void App::closeFind() {
 
 void App::findAgain() {
     found_ = find(list_, words_);
+    marked_.clear();
     scroll_ = 0;
     if (!found_.empty()) selected_ = found_.front();
     dirty_ = true;
@@ -831,7 +1106,7 @@ void App::listen() {
 void App::clearList() {
     if (list_.empty()) return;
     if (finding_) closeFind();
-    keepForUndo();
+    keep();
     engine_->stop();
     now_ = {};
     list_.clear();
@@ -839,26 +1114,41 @@ void App::clearList() {
     say("Cleared. Ctrl+Z puts it back");
 }
 
-void App::keepForUndo() {
-    remember_ = true;                            // you're working on it now, so it's yours
-    before_ = list_;
-    canUndo_ = true;
+App::Past App::present() const {
+    return {list_.ids(), list_.name(), selected_ < list_.size() ? list_.at(selected_).id : 0};
 }
 
-void App::undo() {
-    if (!canUndo_) { say("Nothing to undo"); return; }
-    canUndo_ = false;
-    before_.idsAfter(list_);
-    list_ = std::move(before_);
+void App::keep(bool nudging) {
+    remember_ = true;                            // you're working on it now, so it's yours
+    if (nudging && nudging_) return;
+    nudging_ = nudging;
+    future_.clear();
+    past_.push_back(present());
+    if (past_.size() <= 100) return;
+    past_.erase(past_.begin(), past_.begin() + 50);
+    std::unordered_set<unsigned> wanted;
+    for (const Past& p : past_) wanted.insert(p.ids.begin(), p.ids.end());
+    list_.forget(wanted);
+}
+
+void App::turnBack(std::vector<Past>& from, std::vector<Past>& to, const std::string& done, const std::string& none) {
+    if (from.empty()) { say(none); return; }
+    to.push_back(present());
+    const Past p = std::move(from.back());
+    from.pop_back();
+    list_.restore(p.ids, p.name);
     if (now_.id && list_.find(now_.id) < 0) { engine_->stop(); now_ = {}; }     // it belonged to the list that just left
-    before_ = {};
+    marked_.clear();
+    nudging_ = false;
+    remember_ = true;
     listChanged();
-    say("Put back");
+    if (const int i = list_.find(p.on); i >= 0 && rowOf(i) >= 0) { select(i); anchor_ = i; }
+    say(done);
 }
 
 void App::clearRepeats() {
     if (!repeats_) { say("No song is listed twice in a row"); return; }
-    keepForUndo();
+    keep();
     const unsigned on = selected_ < list_.size() ? list_.at(selected_).id : 0;
     const int n = list_.clearRepeats(now_.id);
     if (const int i = list_.find(on); i >= 0) selected_ = i;
@@ -943,10 +1233,14 @@ void App::playAt(int i) {
         const unsigned id = list_.at(i).id;
         if (id != now_.id) {
             order_.erase(std::remove(order_.begin(), order_.end(), id), order_.end());
-            const auto at = std::find(order_.begin(), order_.end(), now_.id);
+            const auto at = std::find(order_.begin(), order_.end(), here());
             order_.insert(at == order_.end() ? order_.begin() : at + 1, id);
             queueUp();
         }
+    }
+    if (!upNext_.empty() && i >= 0 && i < list_.size()) {        // chosen now, so it isn't waiting any more
+        const auto waiting = std::find(upNext_.begin() + (nextOn_ ? 1 : 0), upNext_.end(), list_.at(i).id);
+        if (waiting != upNext_.end()) { upNext_.erase(waiting); queueUp(); }
     }
     sound(i);
 }
@@ -976,14 +1270,13 @@ void App::playPause() {
 
 void App::step(int by) {
     if (current_ < 0) { select(selected_ + by); return; }
-    int at = current_;
-    if (shuffle_) at = static_cast<int>(std::find(order_.begin(), order_.end(), now_.id) - order_.begin());
+    const int at = static_cast<int>(std::find(plays_.begin(), plays_.end(), now_.id) - plays_.begin());
     int to = at + by;
     if (loop_ == Engine::All) to = (to + list_.size()) % list_.size();
     if (by < 0 && (now_.seconds > 3 || to < 0)) { engine_->seek(0); return; }
     if (to >= list_.size()) return;
     const bool paused = now_.state == Now::Paused;
-    sound(shuffle_ ? list_.find(order_[static_cast<size_t>(to)]) : to);
+    sound(list_.find(plays_[static_cast<size_t>(to)]));
     if (paused) engine_->pause(true);
 }
 
@@ -996,25 +1289,40 @@ void App::select(int i) {
     if (!list_.empty() && !list_.at(selected_).trouble.empty()) say("Won't play: " + list_.at(selected_).trouble);
 }
 
-void App::removeSelected() {
-    if (list_.empty() || rowOf(selected_) < 0) return;
-    keepForUndo();
-    const bool playing = selected_ == current_ && now_.state == Now::Playing, was = selected_ == current_;
-    const int i = selected_;
-    list_.remove(i);
+void App::removeChosen() {
+    const std::vector<int> all = chosen();
+    if (all.empty()) return;
+    keep();
+    const auto going = [&](unsigned id) { return std::binary_search(all.begin(), all.end(), list_.find(id)); };
+    const bool was = current_ >= 0 && going(now_.id), playing = was && now_.state == Now::Playing;
+    const int row = rowOf(all.front());
+    unsigned next = 0;
+    if (playing) for (auto p = std::find(plays_.begin(), plays_.end(), now_.id); p != plays_.end(); ++p) if (!going(*p)) { next = *p; break; }
+    if (!upNext_.empty() && resume_ && going(resume_)) {         // carry on from the one before it instead
+        auto p = std::find(plays_.begin(), plays_.end(), resume_);
+        while (p != plays_.begin() && (p == plays_.end() || going(*p))) --p;
+        resume_ = p == plays_.end() || going(*p) ? 0 : *p;
+    }
+    list_.remove(all);
+    marked_.clear();
     if (was) { engine_->stop(); now_ = {}; }
     listChanged();
-    if (playing && i < list_.size()) playAt(i);
+    if (next) sound(list_.find(next));
+    if (rows()) selectRow(row);
+    if (all.size() > 1) say("Removed " + std::to_string(all.size()) + ". Ctrl+Z puts them back");
 }
 
-void App::moveSelected(int by) {
-    const int to = selected_ + by;
-    if (finding_ || to < 0 || to >= list_.size()) return;
-    canUndo_ = false;
-    remember_ = true;
-    list_.move(selected_, to);
+void App::moveChosen(int by) {
+    const std::vector<int> all = chosen();
+    if (finding_ || all.empty()) return;
+    const int to = by < 0 ? all.front() - 1 : all.back() + 1;
+    if (to < 0 || to >= list_.size()) return;
+    keep(true);
+    const unsigned id = list_.at(selected_).id;
+    list_.gather(all, to, by > 0);
     listChanged();
-    select(to);
+    select(list_.find(id));
+    anchor_ = selected_;
 }
 
 void App::setVolume(float v) {
@@ -1127,6 +1435,8 @@ void App::loadSettings() {
         if (k == "width") wide_ = static_cast<int>(std::clamp(v, static_cast<double>(kLeast), 4000.0));
         if (k == "height") tall_ = static_cast<int>(std::clamp(v, 120.0, 4000.0));
         if (k == "folded") folded_ = v != 0;
+        if (k == "left") { left_ = static_cast<int>(v); placed_ = true; }
+        if (k == "top") top_ = static_cast<int>(v);
         if (k == "track") selected_ = static_cast<int>(v);
         if (k == "shuffle") shuffle_ = v != 0;
         if (k == "repeat") loop_ = v == 1 ? Engine::All : v == 2 ? Engine::One : Engine::Once;
@@ -1142,6 +1452,11 @@ void App::saveSettings() {
         << "\nheight=" << (alone || !main_.canvas ? tall_ : static_cast<int>(main_.canvas->height())) << "\nfolded=" << (folded_ ? 1 : 0)
         << "\ntrack=" << (!remember_ ? lastTrack_ : current_ >= 0 ? current_ : selected_)
         << "\nshuffle=" << (shuffle_ ? 1 : 0) << "\nrepeat=" << static_cast<int>(loop_) << '\n';
+    int x = 0, y = 0;                            // Wayland keeps windows' places to itself
+    const char* driver = SDL_GetCurrentVideoDriver();
+    if (main_.canvas && driver && std::string(driver) != "wayland" && SDL_GetWindowPosition(main_.canvas->window(), &x, &y)
+        && !(SDL_GetWindowFlags(main_.canvas->window()) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)))
+        out << "left=" << x << "\ntop=" << y << '\n';
     if (remember_) list_.save(dir + "last.xspf");
 }
 

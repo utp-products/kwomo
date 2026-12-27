@@ -8,6 +8,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -297,15 +298,36 @@ int main(int argc, char** argv) {
         h = listen(e, 1.4);
         check(!h.ended && h.order == std::vector<unsigned>{1} && sounding(h.left) > 60000, "but not when one of them plays");
     }
-    {   // undoing a clear: tracks added in between must not share a number with the ones coming back
-        Playlist p, was;
-        p.add((dir / "r1.wav").string());
-        was = p;
+    {   // taking things back
+        Playlist p;
+        for (const char* n : {"a", "b", "c", "d", "e", "f"}) std::ofstream(dir / (std::string(n) + ".wav")) << "x", p.add((dir / (std::string(n) + ".wav")).string());
+        const auto names = [&] { std::string s; for (const Track& t : p.tracks()) s += t.title; return s; };
+        const auto was = p.ids();
+        p.gather({1, 4}, 2, true);
+        check(names() == "acbedf", "brings tracks together, down");
+        p.gather({2, 3}, 0, false);
+        check(names() == "beacdf", "and up");
+        p.gather({0, 1}, 1, true);
+        p.gather({0}, 9, true);
+        check(names() == "beacdf", "and nowhere when that makes no sense");
+        const auto then = p.ids();
+        p.remove({0, 2, 5});
+        check(names() == "ecd", "removes several at once");
+        p.any(then[0])->seconds = 7;
         p.clear();
-        p.add((dir / "r2.wav").string());
-        was.idsAfter(p);
-        was.add((dir / "r2.wav").string());
-        check(was.at(1).id != p.at(0).id && was.at(1).id != was.at(0).id, "numbers are never used twice");
+        p.add((dir / "a.wav").string());
+        check(p.at(0).id > *std::max_element(was.begin(), was.end()), "numbers are never used twice");
+        const auto now = p.ids();
+        p.restore(then, "mine");
+        check(names() == "beacdf" && p.name() == "mine" && p.at(0).seconds == 7, "puts them back as they were, with what was learnt since");
+        p.restore(was, "");
+        check(names() == "abcdef", "and back again");
+        p.restore(now, "");
+        check(names() == "a", "and forward");
+        p.forget({was[0], was[1]});
+        p.restore(was, "");
+        check(names() == "ab" && !p.any(now[0]) == false, "forgets what nobody needs");
+        check(fileUri("/a b/c#d,e.mp3") == "file:///a%20b/c%23d,e.mp3", "names files the way other programs expect");
     }
     {   // lists
         tone(dir / "sub" / "10 ten.wav", 8000, 1, 800);
@@ -317,9 +339,9 @@ int main(int argc, char** argv) {
         check(p.at(0).title == "1 \xC3\xA9t\xC3\xA9" && p.at(1).title == "2 two" && p.at(2).title == "10 ten", "in the order a person would use");
         p.at(1).seconds = 61.6;
         p.at(1).title = "Two, the song";
-        p.move(2, 0);
+        p.gather({2}, 0, false);
         check(p.at(0).title == "10 ten" && p.at(2).title == "Two, the song", "move up");
-        p.move(0, 2);
+        p.gather({0}, 2, true);
         check(p.at(2).title == "10 ten", "move down");
         const std::string list = (dir / "mine.m3u8").string();
         check(p.save(list), "saves");

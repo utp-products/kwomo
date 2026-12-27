@@ -2,6 +2,21 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## 0.6.0
+
+**New**
+
+- **Pick several songs:** Shift+click, Ctrl+click, Shift with the arrow keys, or Ctrl+A. Then drag, move or remove them all at
+  once. Find something and press Ctrl+A to pick everything it found.
+- **Undo goes back up to 100 steps** and covers adding and moving as well as removing. Ctrl+Y does it again.
+- **Right-click menu:** Play, Play next, Remove, Show in file manager, Copy file path.
+- **Play next** slips songs in after the current one, then carries on from where it was. Your list stays in its own order.
+- The window opens where you left it, on desktops that let it. Wayland doesn't.
+
+**Fixed**
+
+- With some window managers and newer versions of SDL, one click could count as two.
+
 ## 0.5.1
 
 **Fixed**
