@@ -35,6 +35,8 @@ Download the file ending in `setup.exe` from the releases page and open it. Wind
 
 kWomo is then in the Start menu. To open a song with it from Explorer, right-click the song and choose **Open with**.
 
+<img alt="kWomo on Windows 11, playing a song while it steps through its skins, with a longer stop on the VU needles." src="assets/kwomo-windows-skins.gif" width="662">
+
 It plays MP3, FLAC and WAV. M4A, Ogg, Opus and WMA don't work on Windows yet.
 
 To remove it, go to **Settings**, then **Apps**, then **Installed apps**. It keeps your settings unless you say otherwise.
