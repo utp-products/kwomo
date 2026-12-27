@@ -47,7 +47,8 @@ Skin readSkin(const std::string& text) {
     const std::pair<const char*, SDL_Color*> things[] = {
         {"background", &s.look.back}, {"panel", &s.look.panel}, {"line", &s.look.line}, {"text", &s.look.text},
         {"quiet text", &s.look.soft}, {"highlight", &s.look.accent}, {"highlight text", &s.look.onAccent}, {"display", &s.look.glass},
-        {"display text", &s.look.lit}, {"lamp", &s.look.warm}, {"unlit", &s.look.unlit}, {"meter off", &s.look.dark}};
+        {"display text", &s.look.lit}, {"lamp", &s.look.warm}, {"unlit", &s.look.unlit}, {"meter off", &s.look.dark},
+        {"dial", &s.look.dial}, {"dial edge", &s.look.dialEdge}, {"dial text", &s.look.ink}, {"needle", &s.look.needle}, {"dial red", &s.look.red}};
     std::istringstream in(text);
     std::string line;
     for (int n = 1; std::getline(in, line); ++n) {
@@ -57,6 +58,13 @@ Skin readSkin(const std::string& text) {
         const size_t eq = line.find('=');
         const std::string key = lower(trim(line.substr(0, eq))), value = eq == std::string::npos ? "" : trim(line.substr(eq + 1));
         if (key == "name") { s.name = value.substr(0, 40); continue; }
+        if (key == "gear") {
+            static const char* const kinds[] = {"bars", "needles", "tuner", "cassette"};
+            const auto k = std::find(std::begin(kinds), std::end(kinds), lower(value));
+            if (k != std::end(kinds)) s.look.gear = static_cast<Look::Gear>(k - std::begin(kinds));
+            else if (s.trouble.empty()) s.trouble = "line " + std::to_string(n) + ", gear isn't bars, needles, tuner or cassette";
+            continue;
+        }
         const auto t = std::find_if(std::begin(things), std::end(things), [&](const auto& k) { return key == k.first; });
         const bool fine = eq != std::string::npos && (t == std::end(things) || color(value, *t->second));
         if (!fine && s.trouble.empty()) s.trouble = "line " + std::to_string(n) + ", " + key + (eq == std::string::npos ? " has no =" : " isn't a color like #3fd0b2");

@@ -1,0 +1,27 @@
+# A kWomo skin. Change a color, save, and click back on kWomo to see it. Colors are the usual web ones, like #3fd0b2.
+name = Cassette deck
+
+# The window
+background     = #1b1b1e
+panel          = #26262a
+line           = #4a4a51
+text           = #ececee
+quiet text     = #a9a9b0
+highlight      = #ea5a48
+highlight text = #140403
+
+# The display
+display        = #0b0d0e
+display text   = #9cf07c
+lamp           = #ff6a55
+unlit          = #4a6641
+meter off      = #1d2a1a
+
+# The gear in the display: bars, needles, tuner or cassette
+gear           = cassette
+# Dial is the label, dial edge the shell, needle the tape, and dial red the stripe.
+dial           = #ebe4d2
+dial edge      = #3a3a41
+dial text      = #26221c
+needle         = #4a2d1c
+dial red       = #d8432f

@@ -1,0 +1,27 @@
+# A kWomo skin. Change a color, save, and click back on kWomo to see it. Colors are the usual web ones, like #3fd0b2.
+name = Tuner dial
+
+# The window
+background     = #24170f
+panel          = #1b120c
+line           = #5a402b
+text           = #f3e6d2
+quiet text     = #c2a887
+highlight      = #d9d4ca
+highlight text = #17120e
+
+# The display
+display        = #070a08
+display text   = #d8f0c8
+lamp           = #ffb04a
+unlit          = #48563f
+meter off      = #243024
+
+# The gear in the display: bars, needles, tuner or cassette
+gear           = tuner
+# The needle is the pointer, and dial red is the scale of the song.
+dial           = #2c5238
+dial edge      = #0b1610
+dial text      = #e6f7d2
+needle         = #ff5a36
+dial red       = #ffb868

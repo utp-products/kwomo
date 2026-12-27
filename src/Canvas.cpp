@@ -147,6 +147,61 @@ void Canvas::clip(Box b) {
     SDL_SetRenderClipRect(renderer_, &r);
 }
 
+static SDL_FColor soft(SDL_Color c, float a = 1) {
+    return {static_cast<float>(c.r) / 255, static_cast<float>(c.g) / 255, static_cast<float>(c.b) / 255, a};
+}
+
+// Solid along the middle and fading out over the last pixel on each side.
+void Canvas::line(float x1, float y1, float x2, float y2, float thick, SDL_Color c) {
+    x1 *= scale_; y1 *= scale_; x2 *= scale_; y2 *= scale_;
+    const float n = std::max(0.01f, std::hypot(x2 - x1, y2 - y1)), nx = -(y2 - y1) / n, ny = (x2 - x1) / n;
+    const float half = std::max(0.5f, thick * scale_ / 2), in = half - 0.5f, out = half + 0.5f;
+    SDL_Vertex v[8];
+    const float at[4] = {-out, -in, in, out};
+    for (int i = 0; i < 4; ++i) {
+        const SDL_FColor k = soft(c, i == 0 || i == 3 ? 0.0f : 1.0f);
+        v[i] = {{x1 + nx * at[i], y1 + ny * at[i]}, k, {0, 0}};
+        v[i + 4] = {{x2 + nx * at[i], y2 + ny * at[i]}, k, {0, 0}};
+    }
+    static const int order[] = {0, 1, 4, 4, 1, 5, 1, 2, 5, 5, 2, 6, 2, 3, 6, 6, 3, 7};
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer_, nullptr, v, 8, order, 18);
+}
+
+void Canvas::dot(float x, float y, float r, SDL_Color c) {
+    constexpr int n = 28;
+    SDL_Vertex v[1 + 2 * n];
+    int order[9 * n];
+    x *= scale_; y *= scale_; r *= scale_;
+    v[0] = {{x, y}, soft(c), {0, 0}};
+    for (int i = 0; i < n; ++i) {
+        const float a = static_cast<float>(i) * 6.2831853f / n, dx = std::cos(a), dy = std::sin(a);
+        v[1 + i] = {{x + dx * (r - 0.5f), y + dy * (r - 0.5f)}, soft(c), {0, 0}};
+        v[1 + n + i] = {{x + dx * (r + 0.5f), y + dy * (r + 0.5f)}, soft(c, 0), {0, 0}};
+        const int j = (i + 1) % n, put[9] = {0, 1 + i, 1 + j, 1 + i, 1 + n + i, 1 + j, 1 + j, 1 + n + i, 1 + n + j};
+        std::copy(put, put + 9, order + 9 * i);
+    }
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer_, nullptr, v, 1 + 2 * n, order, 9 * n);
+}
+
+void Canvas::glow(Box b, float x, float y, SDL_Color middle, SDL_Color edge) {
+    constexpr int across = 16, down = 10;
+    std::vector<SDL_Vertex> v;
+    std::vector<int> order;
+    const float far = std::hypot(b.w / 2, b.h);
+    const SDL_FColor m = soft(middle), e = soft(edge);
+    for (int j = 0; j <= down; ++j) for (int i = 0; i <= across; ++i) {
+        const float px = b.x + b.w * static_cast<float>(i) / across, py = b.y + b.h * static_cast<float>(j) / down;
+        const float t = std::min(1.0f, std::hypot(px - x, py - y) / far), k = t * t;
+        v.push_back({{px * scale_, py * scale_}, {m.r + (e.r - m.r) * k, m.g + (e.g - m.g) * k, m.b + (e.b - m.b) * k, 1}, {0, 0}});
+        if (i == across || j == down) continue;
+        const int at = j * (across + 1) + i;
+        for (const int o : {at, at + 1, at + across + 1, at + 1, at + across + 1, at + across + 2}) order.push_back(o);
+    }
+    SDL_RenderGeometry(renderer_, nullptr, v.data(), static_cast<int>(v.size()), order.data(), static_cast<int>(order.size()));
+}
+
 void Canvas::icon(Icon i, Box b, SDL_Color c) {
     const float s = std::min(b.w, b.h) * 0.38f, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     const SDL_FColor fc{static_cast<float>(c.r) / 255, static_cast<float>(c.g) / 255, static_cast<float>(c.b) / 255, 1};

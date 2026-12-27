@@ -29,7 +29,7 @@ static void check(bool ok, const std::string& what) {
 static const double kTau = 6.283185307179586;
 
 // A 16-bit WAV holding part of one long 441 Hz tone, starting `offset` frames in.
-static std::string tone(const fs::path& p, int rate, int channels, int frames, int offset = 0) {
+static std::string tone(const fs::path& p, int rate, int channels, int frames, int offset = 0, double loud = 20000) {
     std::ofstream o(p, std::ios::binary);
     const auto u32 = [&](uint32_t v) { o.write(reinterpret_cast<char*>(&v), 4); };
     const auto u16 = [&](uint16_t v) { o.write(reinterpret_cast<char*>(&v), 2); };
@@ -39,7 +39,7 @@ static std::string tone(const fs::path& p, int rate, int channels, int frames, i
     o << "data"; u32(bytes);
     for (int i = 0; i < frames; ++i)
         for (int c = 0; c < channels; ++c)
-            u16(static_cast<uint16_t>(static_cast<int16_t>(20000 * std::sin(kTau * 441 * (i + offset) / rate))));
+            u16(static_cast<uint16_t>(static_cast<int16_t>(loud * std::sin(kTau * 441 * (i + offset) / rate))));
     return p.string();
 }
 
@@ -265,6 +265,23 @@ int main(int argc, char** argv) {
         }
         check(readTags((dir / "tagged.flac").string()).title == "Song", "and gives its title when the file has none of its own");
     }
+    {   // a VU needle: 300 ms to 99%, 1 to 1.5% too far, and 0 VU for a tone at -12 dBFS
+        Engine e(48000);
+        e.setQueue({{1, tone(dir / "vu.wav", 48000, 2, 144000, 0, 32767 * 0.25119)}});
+        e.play(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::vector<float> at, b(96);
+        for (int ms = 0; ms < 2000; ++ms) { e.pull(b.data(), 48); at.push_back(e.now().needle[0]); }     // a millisecond at a time
+        const float settled = at.back(), top = *std::max_element(at.begin(), at.end());
+        const auto there = std::find_if(at.begin(), at.end(), [&](float n) { return n >= 0.99f * settled; }) - at.begin();
+        check(std::fabs(settled - 1) < 0.01f, "a needle settles on 0 VU: " + std::to_string(settled));
+        check(there > 285 && there < 315, "takes 300 ms to get there: " + std::to_string(there));
+        check(top / settled > 1.01f && top / settled < 1.016f, "and swings a little too far: " + std::to_string(top / settled));
+        e.pause(true);
+        for (int ms = 0; ms < 1000; ++ms) e.pull(b.data(), 48);
+        check(e.now().needle[0] < 0.01f, "then falls back to rest");
+        std::printf("needle: %.4f, %ld ms, %.4f\n", static_cast<double>(settled), static_cast<long>(there), static_cast<double>(top / settled));
+    }
     {   // repeating
         const std::string a = tone(dir / "r1.wav", 44100, 2, 22050), b = tone(dir / "r2.wav", 44100, 2, 22050, 22050), gone = (dir / "nowhere.wav").string();
         Engine e(44100);
@@ -305,18 +322,19 @@ int main(int argc, char** argv) {
         check(k.look.soft.r == 255 && k.look.soft.g == 170 && k.look.soft.b == 0 && k.look.text.g == Look().text.g, "short colors, and the usual ones for what's left out");
         k = readSkin("name = x\ntext = blue\nlamp #ffffff\nline = #12345g");
         check(k.trouble.find("line 2, text") == 0 && k.look.text.g == Look().text.g, "says which line is wrong and leaves that color alone");
+        check(readSkin("gear = Cassette").look.gear == Look::Cassette && readSkin("gear = piano").trouble.find("gear isn't") != std::string::npos, "knows its gear");
         readSkin(std::string(3000, '=') + '\0' + "\n=\n==\nname");
         const fs::path folder = dir / "skins";
         fs::create_directories(folder);
         const auto built = findSkins("");
-        check(built.size() == 5 && built[0].name == "Receiver" && !std::memcmp(&built[0].look, static_cast<const void*>(&static_cast<const Look&>(Look())), sizeof(Look)),
-              "has five of its own, the first the same as the colors in the program");
+        check(built.size() == 8 && built[0].name == "Receiver" && !std::memcmp(&built[0].look, static_cast<const void*>(&static_cast<const Look&>(Look())), sizeof(Look)),
+              "has eight of its own, the first the same as the colors in the program");
         for (const Skin& b : built) check(b.trouble.empty() && !b.name.empty(), "whose files are right: " + b.name);
         std::ofstream(folder / "b.txt") << "panel = #010203";
         std::ofstream(folder / "a.TXT") << "name = teal\ntext = #010203";
         std::ofstream(folder / "c.png") << "name = no";
         const auto all = findSkins(folder.string());
-        check(all.size() == 6 && all[1].name == "teal" && all[1].look.text.b == 3 && all[5].name == "b", "yours come after, or in place of one with the same name");
+        check(all.size() == 9 && all[1].name == "teal" && all[1].look.text.b == 3 && all[8].name == "b", "yours come after, or in place of one with the same name");
     }
     {   // taking things back
         Playlist p;

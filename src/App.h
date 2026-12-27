@@ -52,11 +52,19 @@ private:
     };
     struct Past { std::vector<unsigned> ids; std::string name; unsigned on = 0; };     // a list as it was
 
-    enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List, Find, Words, Repeats, Shuffle, Loop, Open, Clear, Scroll };
+    enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List, Find, Words, Repeats, Shuffle, Loop, Open, Clear, Scroll, Tune };
 
     void draw();
     void drawMain();
-    void drawDisplay(Canvas& c, Box b);
+    void drawDisplay(Canvas& c, Box b, int step);
+    void drawDial(Canvas& c, Box b, int channel);
+    void drawTuner(Canvas& c, Box b);
+    void drawCassette(Canvas& c, Box b);
+    void ladder(Canvas& c, Box b, int channel);
+    float displayHeight(int step) const;
+    float headHeight(int step) const;
+    int stepFor(float w, float h) const;
+    int stepWanted(float w) const;
     void drawList(View& v, Box b);
     void drawMenu(Canvas& c);
     void button(View& v, Name n, Box b, const std::string& label, std::function<void()> press, bool strong = false);

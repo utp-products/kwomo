@@ -132,6 +132,7 @@ uint64_t Engine::gaps() { std::lock_guard<std::mutex> l(m_); return gaps_; }
 Now Engine::now() {
     std::lock_guard<std::mutex> l(m_);
     Now n;
+    n.needle = needle_;
     if (!active_) return n;
     n.state = playing_ ? Now::Playing : Now::Paused;
     n.peak = peak_;
@@ -152,12 +153,21 @@ void Engine::pull(float* out, int frames) {
         const float target = playing_ ? volume_ : 0.0f;
         const float step = 1.0f / (0.012f * static_cast<float>(rate_));          // 12 ms, end to end
         std::array<float, 2> top{};
+        // A VU needle is a weight on a spring, pulled by the average level: 99% of the way in 300 ms, then 1 to 1.5% too far.
+        // 0 VU is a steady tone at -12 dBFS.
+        constexpr float kSpring = 13.51f, kDamping = 0.813f, kZero = 0.25119f * 0.63662f;
+        const float dt = 1.0f / static_cast<float>(rate_);
+        const auto swing = [&](int c, float in) {
+            speed_[c] += dt * kSpring * (kSpring * (std::fabs(in) / kZero - needle_[c]) - 2 * kDamping * speed_[c]);
+            needle_[c] += dt * speed_[c];
+            if (needle_[c] < 0 || needle_[c] > 1.5f) { needle_[c] = std::clamp(needle_[c], 0.0f, 1.5f); speed_[c] = 0; }    // against the pin
+        };
         float* const start = out;
         for (int i = 0; i < frames; ++i, out += 2) {
             const bool sounding = active_ && held() > 0 && (playing_ || gain_ > 0);
             if (!sounding) {
                 // Let the last sample die away instead of dropping to zero, which would click.
-                for (int c = 0; c < 2; ++c) out[c] = last_[c] *= 0.98f;
+                for (int c = 0; c < 2; ++c) { out[c] = last_[c] *= 0.98f; swing(c, 0); }
                 if (active_ && playing_ && !ended_ && primed_) { ++gaps_; primed_ = false; }
                 continue;
             }
@@ -167,6 +177,7 @@ void Engine::pull(float* out, int frames) {
             for (int c = 0; c < 2; ++c) {
                 out[c] = last_[c] = in[c] * gain_;
                 top[c] = std::max(top[c], std::fabs(in[c]));
+                swing(c, playing_ ? in[c] : 0);
             }
             ++played_;
             while (marks_.size() > 1 && marks_[1].at <= played_) marks_.pop_front();

@@ -2,6 +2,20 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## 0.8.0
+
+**New**
+
+- **Three skins with gear in the display:**
+  - **Needles:** a pair of VU meters that swing the way real ones do.
+  - **Tuner dial:** the pointer is your place in the song. Drag it to tune to another part.
+  - **Cassette deck:** the tape winds from one reel to the other as you listen.
+- A skin of your own can use any of them: `gear = needles`, `tuner`, `cassette` or `bars`.
+
+**Fixed**
+
+- The level lights go out when you pause, instead of stopping partway down.
+
 ## 0.7.0
 
 **New**

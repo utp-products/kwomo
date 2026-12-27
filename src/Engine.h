@@ -32,6 +32,7 @@ struct Now {
     int kbps = 0;
     Format format;
     std::array<float, 2> peak{};                 // left and right, 0 to 1
+    std::array<float, 2> needle{};               // where a VU meter's would be: 1 is 0 VU
 };
 
 class Engine {
@@ -101,7 +102,7 @@ private:
     bool primed_ = false;
 
     float volume_ = 1, gain_ = 0;
-    std::array<float, 2> last_{}, peak_{};
+    std::array<float, 2> last_{}, peak_{}, needle_{}, speed_{};
     std::vector<float> tail_;                    // the last moment of what was playing before a jump, fading out
     size_t tailAt_ = 0;
     std::thread thread_;

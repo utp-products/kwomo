@@ -41,6 +41,9 @@ public:
     void fill(Box b, SDL_Color c);
     void frame(Box b, SDL_Color c, float thick = 1);
     void icon(Icon i, Box b, SDL_Color c);
+    void line(float x1, float y1, float x2, float y2, float thick, SDL_Color c);    // smooth at any angle
+    void dot(float x, float y, float r, SDL_Color c);
+    void glow(Box b, float x, float y, SDL_Color middle, SDL_Color edge);           // lit from (x, y)
     void clip(Box b);
     void unclip() { SDL_SetRenderClipRect(renderer_, nullptr); }
 

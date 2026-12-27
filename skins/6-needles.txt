@@ -1,0 +1,26 @@
+# A kWomo skin. Change a color, save, and click back on kWomo to see it. Colors are the usual web ones, like #3fd0b2.
+name = Needles
+
+# The window
+background     = #17130f
+panel          = #221c16
+line           = #4d4033
+text           = #f0e4cf
+quiet text     = #b8a78c
+highlight      = #e0a94e
+highlight text = #1a1208
+
+# The display
+display        = #120d08
+display text   = #f7d9a0
+lamp           = #ff8a4a
+unlit          = #5e4a30
+meter off      = #35291a
+
+# The gear in the display: bars, needles, tuner or cassette
+gear           = needles
+dial           = #fbe9bd
+dial edge      = #d9a14c
+dial text      = #2a1c10
+needle         = #14110e
+dial red       = #b3260f

@@ -24,13 +24,6 @@ constexpr int kLeast = 190;                      // narrowest useful window
 // The smaller the window, the less the display says.
 struct Step { float width, height; };
 constexpr Step kSteps[] = {{0, 36}, {270, 58}, {390, 78}, {510, 136}};
-float headHeight(int step) { return kPad + kSteps[step].height + kGap + kSeek + kGap + kButton + kPad; }
-int stepFor(float w, float h) {
-    int s = 0;
-    for (int i = 1; i < 4; ++i) if (w >= kSteps[i].width && h >= headHeight(i) - 1) s = i;
-    return s;
-}
-int stepWanted(float w) { return stepFor(w, 1e9f); }
 
 std::string clock(double s) {
     const long t = static_cast<long>(std::max(0.0, s));
@@ -80,6 +73,18 @@ const SDL_DialogFileFilter kSaveKinds[] = {{"XSPF playlist", "xspf"}, {"M3U play
 
 } // namespace
 
+// Needles, dials and reels need room, so a skin that has them gets a taller display.
+float App::displayHeight(int step) const { return kSteps[step].height + (look_.gear == Look::Bars || step < 2 ? 0 : step == 2 ? 98 : 84); }
+float App::headHeight(int step) const { return kPad + displayHeight(step) + kGap + kSeek + kGap + kButton + kPad; }
+int App::stepWanted(float w) const { return stepFor(w, 1e9f); }
+int App::stepFor(float w, float h) const {
+    // The taller display mustn't push the list out of a window that has one.
+    const float list = look_.gear == Look::Bars || folded_ || popped_.canvas ? 0 : 130;
+    int s = 0;
+    for (int i = 1; i < 4; ++i) if (w >= kSteps[i].width && h >= headHeight(i) + (i > 1 ? list : 0) - 1) s = i;
+    return s;
+}
+
 App::App() = default;
 
 App::~App() {
@@ -111,7 +116,7 @@ static bool startAudio() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.7.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.8.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
@@ -195,10 +200,11 @@ void App::run() {
         // Wake only when something will look different. Paused, kWomo sleeps until you touch it.
         int wait = -1;
         const bool seen = !(SDL_GetWindowFlags(main_.canvas->window()) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED | SDL_WINDOW_HIDDEN));
-        const bool meters = stepFor(main_.canvas->width(), main_.canvas->height()) == 3;
-        const bool falling = now_.peak[0] > 0.01f || now_.peak[1] > 0.01f;
-        if (now_.state == Now::Playing) wait = seen ? (meters ? 33 : 200) : 1000;
-        else if (meters && seen && falling && !silent_) wait = 33;
+        const bool needles = look_.gear == Look::Needles;
+        const bool meters = stepFor(main_.canvas->width(), main_.canvas->height()) >= (look_.gear == Look::Bars ? 3 : 2);
+        const bool falling = now_.peak[0] > 0.004f || now_.peak[1] > 0.004f || now_.needle[0] > 0.01f || now_.needle[1] > 0.01f;
+        if (now_.state == Now::Playing) wait = seen ? (meters ? needles ? 16 : 33 : 200) : 1000;
+        else if (meters && seen && falling && !silent_) wait = needles ? 16 : 33;
         else if (!silent_) wait = 200;
         if (noteUntil_) wait = std::min<int>(wait < 0 ? 5000 : wait, static_cast<int>(noteUntil_ > t ? noteUntil_ - t + 1 : 1));
         if (fitAt) wait = std::min<int>(wait < 0 ? 200 : wait, 100);
@@ -229,9 +235,9 @@ void App::run() {
             dirty_ = true;
         }
         if (now_.state == Now::Playing) quietSince_ = 0;
-        else if (!silent_) {                     // let the sound card rest once the last of it has faded
+        else if (!silent_) {                     // let the sound card rest once the last of it has faded and the meters are down
             if (!quietSince_) quietSince_ = after;
-            else if (after - quietSince_ > 400) { SDL_PauseAudioStreamDevice(sound_); silent_ = true; }
+            else if (after - quietSince_ > 400 && (!falling || after - quietSince_ > 3000)) { SDL_PauseAudioStreamDevice(sound_); silent_ = true; }
         }
         if (dirty_ || (seen && (now_.state == Now::Playing || falling))) draw();
     }
@@ -264,8 +270,8 @@ void App::drawMain() {
     float y = kPad;
     const bool alone = folded_ || popped_.canvas;
     // Folded, any spare height goes to the display.
-    const float display = alone ? std::max(kSteps[detail].height, c.height() - headHeight(detail) + kSteps[detail].height) : kSteps[detail].height;
-    drawDisplay(c, {kPad, y, w, display});
+    const float display = alone ? std::max(displayHeight(detail), c.height() - headHeight(detail) + displayHeight(detail)) : displayHeight(detail);
+    drawDisplay(c, {kPad, y, w, display}, detail);
     y += display + kGap;
 
     const double at = seekTo_ >= 0 ? static_cast<double>(seekTo_) * now_.length : now_.seconds;
@@ -304,10 +310,134 @@ void App::drawMain() {
     c.end();
 }
 
-void App::drawDisplay(Canvas& c, Box b) {
+// Even steps of voltage, as on a real one, which is why the numbers crowd together on the left.
+void App::drawDial(Canvas& c, Box b, int channel) {
+    c.clip(b);
+    const float cx = b.x + b.w / 2, sweep = 0.75f, r = (b.w / 2 - 24) / std::sin(sweep), arc = b.y + 27, py = arc + r;
+    c.glow(b, cx, b.y + b.h, look_.dial, look_.dialEdge);
+    const auto angle = [&](float volts) { return (std::clamp(volts / 1.4125f, 0.0f, 1.06f) * 2 - 1) * sweep; };    // the right end is +3
+    const auto spot = [&](float a, float at) { return SDL_FPoint{cx + std::sin(a) * at, py - std::cos(a) * at}; };
+    const auto curve = [&](float from, float to, float at, float thick, SDL_Color k) {
+        const int n = 20;
+        for (int i = 0; i < n; ++i) {
+            const SDL_FPoint p = spot(from + (to - from) * static_cast<float>(i) / n, at), q = spot(from + (to - from) * static_cast<float>(i + 1) / n, at);
+            c.line(p.x, p.y, q.x, q.y, thick, k);
+        }
+    };
+    curve(-sweep, angle(1), r, 1.5f, look_.ink);
+    curve(angle(1), sweep, r + 1.5f, 4.5f, look_.red);
+    const bool roomy = b.w > 200;
+    for (const int db : {-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3}) {
+        const float a = angle(std::pow(10.0f, static_cast<float>(db) / 20));
+        const bool named = db == -20 || db == -10 || db == -5 || db == 0 || db == 3 || (roomy && (db == -7 || db == -3));
+        const SDL_FPoint p = spot(a, r), q = spot(a, r + (named ? 7 : 4.5f)), t = spot(a, r + 14);
+        const SDL_Color k = db > 0 ? look_.red : look_.ink;
+        c.line(p.x, p.y, q.x, q.y, named ? 1.5f : 1, k);
+        if (named) c.text(std::to_string(std::abs(db)), {t.x - 14, t.y - 7, 28, 14}, 10.5f, k, Face::Sans, Canvas::Centre);
+    }
+    c.text("VU", {cx - 20, b.y + b.h * 0.6f - 8, 40, 16}, roomy ? 15 : 13, look_.ink, Face::Sans, Canvas::Centre);
+    c.text(channel ? "R" : "L", {b.x + 8, b.y + b.h - 20, 16, 14}, 12, look_.ink);
+    const size_t ch = static_cast<size_t>(channel);
+    c.dot(b.x + b.w - 14, b.y + b.h - 13, 3.5f, now_.peak[ch] > 0.98f ? look_.red : look_.dialEdge);
+    const SDL_FPoint tip = spot(angle(now_.needle[ch]), r + 5), root = spot(angle(now_.needle[ch]), 0);
+    c.line(root.x, root.y, tip.x, tip.y, 1.6f, look_.needle);
+    c.unclip();
+    c.frame(b, look_.line);
+}
+
+// The pointer is where you are in the song. Drag it to tune to another part.
+void App::drawTuner(Canvas& c, Box b) {
+    c.glow(b, b.x + b.w / 2, b.y + b.h * 0.42f, look_.dial, look_.dialEdge);
+    const float left = b.x + 48, wide = b.w - 48 - 24, fm = b.y + 20, rule = b.y + b.h * 0.5f, under = rule + 16;
+    c.text("FM", {b.x + 8, fm - 8, 24, 16}, 12, look_.red);
+    const bool roomy = wide > 400;
+    for (int m = 88; m <= 108; ++m) {
+        const float x = left + wide * static_cast<float>(m - 88) / 20;
+        const bool named = m % (roomy ? 2 : 4) == 0;
+        c.line(x, rule - (named ? 11 : m % 2 ? 5 : 8), x, rule - 1, named ? 1.5f : 1, look_.ink);
+        if (named) c.text(std::to_string(m), {x - 16, fm - 8, 32, 16}, roomy ? 14 : 13, look_.ink, Face::Sans, Canvas::Centre);
+    }
+    c.fill({left, rule, wide, 1.5f}, look_.ink);
+    if (now_.length > 0) {                       // and the song's own scale below
+        double every = 15;
+        for (const double e : {30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0, 7200.0}) if (now_.length / every > (roomy ? 9 : 6)) every = e;
+        for (double t = 0; t <= now_.length; t += every) {
+            const float x = left + wide * static_cast<float>(t / now_.length);
+            c.line(x, rule + 2, x, rule + 8, 1, look_.red);
+            if (t > 0 && x > b.x + b.w - 20) break;
+            c.text(clock(t), {x - 24, under - 7, 48, 14}, 11, look_.red, Face::Sans, Canvas::Centre);
+        }
+    }
+    const float y = b.y + b.h - 13, peak = std::max(now_.peak[0], now_.peak[1]), db = 20 * std::log10(std::max(1e-5f, peak));
+    c.text("Signal", {b.x + 8, y - 7, 44, 14}, 11, look_.ink);
+    for (int i = 0; i < 10; ++i) c.fill({b.x + 52 + static_cast<float>(i) * 9, y - 3, 7, 7}, db > -36 + static_cast<float>(i) * 3.6f ? look_.lit : look_.dark);
+    const bool on = now_.id && now_.state == Now::Playing;
+    c.text("Tuned", {b.x + b.w - 68, y - 7, 44, 14}, 11, look_.ink, Face::Sans, Canvas::Right);
+    c.dot(b.x + b.w - 14, y, 3.5f, on ? look_.warm : look_.dark);
+    if (now_.length > 0) {
+        const float at = seekTo_ >= 0 ? seekTo_ : static_cast<float>(std::clamp(now_.seconds / now_.length, 0.0, 1.0)), x = left + wide * at;
+        c.line(x, b.y + 5, x, under - 8, 2.5f, look_.needle);
+        main_.hot.push_back({Hot::Slider, {left - 5, b.y, wide + 10, b.h}, Tune, {}, [this](float f) { if (now_.length > 0) seekTo_ = f; }, -1});
+    }
+    c.frame(b, look_.line);
+}
+
+// A column of lamps, quiet at the bottom.
+void App::ladder(Canvas& c, Box b, int channel) {
+    const float db = 20 * std::log10(std::max(1e-5f, now_.peak[static_cast<size_t>(channel)]));
+    const int n = 12;
+    const float h = (b.h - 14) / n;
+    for (int i = 0; i < n; ++i) {
+        const bool on = db > -39 + static_cast<float>(i) * 3.3f, hot = i >= n - 2;
+        c.fill({b.x, b.y + b.h - 14 - static_cast<float>(i + 1) * h, b.w, h - 2}, on ? hot ? look_.warm : look_.lit : look_.dark);
+    }
+    c.text(channel ? "R" : "L", {b.x - 6, b.y + b.h - 13, b.w + 12, 13}, 11, look_.lit, Face::Mono, Canvas::Centre);
+}
+
+// The tape moves at the real speed, so the emptier reel turns faster, and by the end of the song it has all gone across.
+void App::drawCassette(Canvas& c, Box b) {
+    const float w = std::min(b.w - 80, b.h * 2.5f), x = b.x + (b.w - w) / 2;
+    ladder(c, {b.x + (x - b.x) / 2 - 8, b.y, 16, b.h}, 0);
+    ladder(c, {x + w + (b.x + b.w - x - w) / 2 - 8, b.y, 16, b.h}, 1);
+    const Box shell{x, b.y, w, b.h}, label{x + 10, b.y + 7, w - 20, b.h - 26};
+    c.fill(shell, look_.dialEdge);
+    c.fill(label, look_.dial);
+    c.fill({label.x, label.y + 17, label.w, 3}, look_.red);
+    c.text("A", {label.x + 6, label.y, 14, 17}, 13, look_.ink);
+    char count[16];
+    const double at = now_.id ? seekTo_ >= 0 ? static_cast<double>(seekTo_) * now_.length : now_.seconds : 0;
+    std::snprintf(count, sizeof count, "%03d", static_cast<int>(at * 0.55) % 1000);
+    c.text(count, {label.x, label.y, label.w - 6, 17}, 13, look_.ink, Face::Mono, Canvas::Right);
+    const Box window{label.x + label.w * 0.12f, label.y + 24, label.w * 0.76f, label.h - 28};
+    c.fill(window, look_.glass);
+    const float cy = window.y + window.h / 2, full = window.h / 2 - 1, hub = full * 0.46f;
+    const double whole = std::max(1.0, now_.length), gone = std::clamp(at, 0.0, whole);
+    // In centimetres: 4.76 a second, a hub of 1.1 and a full reel of 2.4.
+    const double k = (2.4 * 2.4 - 1.1 * 1.1) / (4.76 * whole);
+    const auto radius = [&](double t) { return std::sqrt(1.1 * 1.1 + k * 4.76 * t); };
+    const auto turned = [&](double t) { return 2 / k * (radius(t) - 1.1); };
+    c.clip(window);
+    for (const int side : {0, 1}) {
+        const float cx = window.x + window.w * (side ? 0.77f : 0.23f);
+        const double on = side ? gone : whole - gone, a = -(side ? turned(gone) : turned(whole) - turned(whole - gone));
+        c.dot(cx, cy, hub + (full * 1.35f - hub) * static_cast<float>((radius(on) - 1.1) / 1.3), look_.needle);
+        c.dot(cx, cy, hub, look_.dial);
+        c.dot(cx, cy, hub * 0.62f, look_.glass);
+        for (int i = 0; i < 6; ++i) {
+            const float t = static_cast<float>(std::fmod(a, 6.283185307)) + static_cast<float>(i) * 1.0471976f, s = std::sin(t), o = std::cos(t);
+            c.line(cx + o * hub * 0.36f, cy + s * hub * 0.36f, cx + o * hub * 0.7f, cy + s * hub * 0.7f, hub * 0.2f, look_.dial);
+        }
+    }
+    c.unclip();
+    const float foot = b.y + b.h - 10;           // the opening the heads go in, and its holes
+    for (const float at2 : {0.3f, 0.42f, 0.58f, 0.7f}) c.dot(x + w * at2, foot, 2.5f, look_.glass);
+    for (const float px : {x + 5, x + w - 5}) for (const float py : {b.y + 5, b.y + b.h - 5}) c.dot(px, py, 1.6f, look_.line);
+    c.frame(shell, look_.line);
+}
+
+void App::drawDisplay(Canvas& c, Box b, int step) {
     c.fill(b, look_.glass);
     c.frame(b, look_.line);
-    const int step = stepFor(c.width(), c.height());
     const Box in{b.x + 10, b.y + 7, b.w - 20, b.h - 14};
     const bool some = now_.id != 0 && current_ >= 0;
     const bool hidden = folded_ || popped_.canvas;
@@ -352,10 +482,19 @@ void App::drawDisplay(Canvas& c, Box b) {
     const bool known = some && f.rate;
     word("Mono", known && f.channels == 1 ? look_.lit : look_.unlit);
     word(f.channels > 2 && known ? "Surround" : "Stereo", known && f.channels > 1 ? look_.lit : look_.unlit);
-    if (step == 2) return;
+    const bool dials = look_.gear != Look::Bars;
+    if (step == 2 && !dials) return;
 
     y += 24;
-    const int lights = 32;
+    const int lights = dials ? 0 : 32;
+    if (dials) {
+        const float room = in.y + in.h - y - (step == 3 ? 20 : -2), h = std::max(40.0f, room), gap = 10, w = std::min((in.w - gap) / 2, h * 2.6f);
+        if (look_.gear == Look::Tuner) drawTuner(c, {in.x, y, in.w, h});
+        else if (look_.gear == Look::Cassette) drawCassette(c, {in.x, y, in.w, h});
+        else for (int ch = 0; ch < 2; ++ch) drawDial(c, {in.x + (in.w - 2 * w - gap) / 2 + static_cast<float>(ch) * (w + gap), y, w, h}, ch);
+        if (step == 2) return;
+        y += h;
+    } else
     for (int ch = 0; ch < 2; ++ch, y += 14) {
         c.text(ch ? "R" : "L", {in.x, y, 14, 10}, 12, look_.lit, Face::Mono);
         const float db = 20 * std::log10(std::max(1e-5f, now_.peak[static_cast<size_t>(ch)]));
@@ -728,7 +867,7 @@ void App::mouse(View& v, const SDL_Event& e) {
     if (dragRow_ >= 0 && unmark_ && !dragged_) mark(dragRow_, false, false);
     dragRow_ = -1;
     unmark_ = false;
-    if (was == Seek && seekTo_ >= 0) { engine_->seek(static_cast<double>(seekTo_) * now_.length); seekTo_ = -1; }
+    if ((was == Seek || was == Tune) && seekTo_ >= 0) { engine_->seek(static_cast<double>(seekTo_) * now_.length); seekTo_ = -1; }
     if (!was || !here) return;
     for (const Hot& h : v.hot)
         if (h.name == was && h.kind == Hot::Button && h.box.has(v.mx, v.my)) { const auto press = h.press; press(); return; }   // may close this window
@@ -1078,6 +1217,7 @@ void App::wear(std::string skin) {
     skin_ = k->name;
     look_ = k->look;
     if (!k->trouble.empty()) say(k->name + ": " + k->trouble);
+    if (main_.canvas) fit();
     dirty_ = true;
 }
 
