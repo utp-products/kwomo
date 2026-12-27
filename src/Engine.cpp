@@ -41,9 +41,7 @@ double Engine::heardAt() const {
     return marks_.front().from + static_cast<double>(played_ - std::min(played_, marks_.front().at)) / rate_;
 }
 
-void Engine::restart(unsigned id, double from) {
-    barren_ = 0;
-    ++turn_;
+void Engine::fadeOut() {
     if (gain_ > 0 && held() > 0) {               // let what was playing fade out over 25 ms
         const size_t n = static_cast<size_t>(std::min<uint64_t>(held(), static_cast<uint64_t>(rate_) / 40));
         std::vector<float> t(n * 2);
@@ -54,6 +52,13 @@ void Engine::restart(unsigned id, double from) {
         tailAt_ = 0;
         last_ = {};
     }
+}
+
+void Engine::restart(unsigned id, double from) {
+    barren_ = 0;
+    ++turn_;
+    fadeOut();
+    hush_ = true;
     written_ = played_;
     marks_.clear();
     rates_.clear();
@@ -106,6 +111,17 @@ void Engine::play(unsigned id, double from) {
 void Engine::pause(bool on) {
     std::lock_guard<std::mutex> l(m_);
     playing_ = !on;
+    hush_ = true;
+}
+
+void Engine::speak(std::vector<float> words) {
+    std::lock_guard<std::mutex> l(m_);
+    fadeOut();
+    gain_ = 0;                                   // and the music fades back in after
+    voice_ = std::move(words);
+    voiceAt_ = 0;
+    voiceGain_ = volume_;
+    hush_ = false;
 }
 
 void Engine::stop() {
@@ -133,6 +149,8 @@ Now Engine::now() {
     std::lock_guard<std::mutex> l(m_);
     Now n;
     n.needle = needle_;
+    n.spoken = !voice_.empty();
+    if (n.spoken) n.peak = peak_;                // the meters follow them too
     if (!active_) return n;
     n.state = playing_ ? Now::Playing : Now::Paused;
     n.peak = peak_;
@@ -163,7 +181,19 @@ void Engine::pull(float* out, int frames) {
             if (needle_[c] < 0 || needle_[c] > 1.5f) { needle_[c] = std::clamp(needle_[c], 0.0f, 1.5f); speed_[c] = 0; }    // against the pin
         };
         float* const start = out;
+        const bool spoken = !voice_.empty();
         for (int i = 0; i < frames; ++i, out += 2) {
+            if (!voice_.empty()) {
+                voiceGain_ += std::clamp((hush_ ? 0 : volume_) - voiceGain_, -step, step);
+                const float in = voice_[voiceAt_];
+                for (int c = 0; c < 2; ++c) {
+                    out[c] = last_[c] = in * voiceGain_;
+                    top[c] = std::max(top[c], std::fabs(in));
+                    swing(c, in);
+                }
+                if (++voiceAt_ == voice_.size() || (hush_ && voiceGain_ <= 0)) voice_.clear();
+                continue;
+            }
             const bool sounding = active_ && held() > 0 && (playing_ || gain_ > 0);
             if (!sounding) {
                 // Let the last sample die away instead of dropping to zero, which would click.
@@ -185,7 +215,7 @@ void Engine::pull(float* out, int frames) {
         }
         for (float* o = start; tailAt_ < tail_.size() && o < out; ++o, ++tailAt_) *o += tail_[tailAt_];
         const float fall = std::exp(-static_cast<float>(frames) / (0.25f * static_cast<float>(rate_)));
-        for (int c = 0; c < 2; ++c) peak_[c] = std::max(playing_ ? top[c] : 0.0f, peak_[c] * fall);
+        for (int c = 0; c < 2; ++c) peak_[c] = std::max(playing_ || spoken ? top[c] : 0.0f, peak_[c] * fall);
         if (active_ && playing_ && ended_ && held() == 0) {
             finished = true;
             playing_ = active_ = false;

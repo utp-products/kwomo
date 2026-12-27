@@ -193,6 +193,41 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         check(e.now().state == Now::Stopped, "stops if nothing can be played");
     }
+    {   // someone speaks, and the music waits
+        Engine e(44100);
+        std::vector<float> words(44100), b(1024), left;
+        for (size_t i = 0; i < words.size(); ++i) words[i] = 0.5f * static_cast<float>(std::sin(static_cast<double>(i) * 0.05)) * std::min(1.0f, static_cast<float>(std::min(i, words.size() - i)) / 500);
+        const auto hear = [&](int n) { left.clear(); for (int i = 0; i < n; ++i) { e.pull(b.data(), 512); for (size_t k = 0; k < 1024; k += 2) left.push_back(b[k]); } };
+        const auto jump = [&] { float most = 0; for (size_t i = 1; i < left.size(); ++i) most = std::max(most, std::fabs(left[i] - left[i - 1])); return most; };
+        e.speak(words);
+        hear(10);
+        check(e.now().spoken && e.now().state == Now::Stopped && e.now().peak[0] > 0.3f, "speaks with nothing on, and the meters show it");
+        hear(90);
+        check(!e.now().spoken && std::fabs(left.back()) < 1e-3f, "and is done when done");
+        e.setQueue({{1, tone(dir / "wait.wav", 44100, 2, 44100 * 20)}});
+        e.play(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        hear(20);
+        const double at = e.now().seconds;
+        e.speak(words);
+        hear(40);
+        check(e.now().spoken && e.now().state == Now::Playing && e.now().seconds == at, "the music waits");
+        check(jump() < 0.08f, "without a click: " + std::to_string(jump()));
+        hear(66);
+        check(!e.now().spoken && e.now().seconds > at + 0.1 && e.now().seconds < at + 0.5, "and carries on from there");
+        check(jump() < 0.08f && e.gaps() == 0, "without a click either: " + std::to_string(jump()));
+        e.speak(words);
+        hear(10);
+        e.seek(3);
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        hear(4);
+        check(!e.now().spoken && jump() < 0.08f && std::fabs(e.now().seconds - 3) < 0.1, "hushes at once when you do something, without a click: " + std::to_string(jump()));
+        e.speak(words);
+        hear(5);
+        e.setVolume(0);
+        hear(5);
+        check(std::fabs(left.back()) < 1e-3f, "minds the volume");
+    }
     {   // seeking, pausing, volume
         const std::string a = tone(dir / "g.wav", 44100, 2, 44100 * 20);
         Engine e(44100);

@@ -33,6 +33,9 @@ inline constexpr char kMissing[] = "the file isn't there";
 // nullptr, with a plain reason in `why`, if the file can't be played.
 std::unique_ptr<Decoder> openDecoder(const std::string& path, std::string& why);
 
+// A short MP3 that is already in memory, as one channel at this rate. Empty if it can't be read.
+std::vector<float> decodeClip(const unsigned char* mp3, size_t size, int rate);
+
 // Extensions we play, lower case, no dot.
 const std::vector<std::string>& playableExtensions();
 bool looksPlayable(const std::string& path);

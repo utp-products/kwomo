@@ -45,12 +45,20 @@ private:
         float mx = -1, my = -1;
     };
     struct Menu {                                // the one that opens where you right-click
-        struct Item { std::string label; std::function<void()> press, light = {}; };    // light: when the mouse or keys come to it. No press: only words
+        struct Item {
+            std::string label;
+            std::function<void()> press = {}, light = {};      // light: when the mouse or keys come to it
+            std::function<void(float)> slide = {};             // it's a slider, 0 to 1. With neither this nor press, it's only words
+            float at = 0;
+            bool live() const { return press || slide; }
+        };
         View* on = nullptr;                      // null while it's shut
         Box box;
         std::vector<Item> items;
         int lit = -1;
         int first = 0, shown = 0;                // a long one scrolls
+        bool sliding = false;                    // the mouse has hold of the lit one
+        bool settled = false;                    // no button has been down since it opened, at some point
     };
     struct Helper {                              // a module that's a program, running, and the window it has if it wants one
         struct Line { double at; std::string text; };           // at: less than 0 if it has no time
@@ -91,7 +99,7 @@ private:
     int stepFor(float w, float h) const;
     int stepWanted(float w) const;
     void drawList(View& v, Box b);
-    void drawMenu(Canvas& c);
+    void drawMenu(Canvas& c, Box b);
     void button(View& v, Name n, Box b, const std::string& label, std::function<void()> press, bool strong = false);
     void iconButton(View& v, Name n, Box b, Icon i, std::function<void()> press, bool strong = false);
     void slider(View& v, Name n, Box b, float at, std::function<void(float)> slide);
@@ -125,7 +133,7 @@ private:
     void setShuffle(bool on);
     void nextLoop();
     void playPause();
-    void step(int by);
+    void step(int by, bool byHand = true);
     void removeChosen();
     void clearRepeats();
     void clearList();
@@ -140,6 +148,10 @@ private:
     void placeMenu(View& v, float x, float y);
     void lightMenu(int item);
     void stepMenu(int by);
+    void slideMenu(float to);                    // the lit one
+    void openUncle(View& v, float x, float y);
+    bool lucky(float oneIn);                     // whether he feels like it, this time
+    bool speak(const unsigned char* clip, unsigned size);
     void closeMenu();
     void wear(std::string skin);                 // a copy: finding the skins again throws the old names away
     void nextSkin(int by);
@@ -199,6 +211,9 @@ private:
     unsigned resume_ = 0;                        // where to carry on from after those
     std::vector<unsigned> order_;                // ids, in the order they'll play while shuffling
     std::mt19937 dice_{std::random_device{}()};
+    float uncle_ = 1;                            // how often Uncle Tallest speaks up: 0 is never, 1 is as often as he does by himself
+    int welcomed_ = 0;                           // the last edition of the welcome he has said here
+    bool stirred_ = false;                       // he has woken at a skip, since kWomo was opened
     bool finding_ = false, typing_ = false;      // looking for something; the keyboard writes in the box
     std::string words_;
     int from_ = 0;                               // where you were, in case nothing turns up
@@ -208,6 +223,7 @@ private:
     std::unordered_set<unsigned> marked_;        // ids picked out with Shift, Ctrl or Ctrl+A
     int anchor_ = 0;                             // where a Shift selection starts
     Menu menu_;
+    std::unique_ptr<Canvas> hanging_;            // the menu's own window, where the system lets it have one
     std::map<std::string, std::string> agreed_;  // modules by id, and what each said it sends when you said yes
     std::thread shower_;                         // asks the file manager to show a file
     float scroll_ = 0;

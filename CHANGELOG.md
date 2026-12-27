@@ -2,6 +2,16 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## 0.13.0
+
+**New**
+
+- **Uncle Tallest.** He has something to say the first time you open kWomo, and now and then after that. Right-click anywhere but a song and choose **Uncle Tallest...** to wake him, or to set how often he speaks up by himself, down to never. Music waits for him and carries on where it was. What he says may change.
+
+**Changed**
+
+- Menus can stick out of the window, so folding kWomo no longer hides most of them. If one is still too long for the screen, arrows and a bar show there's more.
+
 ## 0.12.0
 
 **New**

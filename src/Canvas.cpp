@@ -85,6 +85,16 @@ Canvas::Canvas(const char* title, int w, int h) {
                                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
     if (!window_) return;
     setIcon(window_);
+    prepare();
+}
+
+Canvas::Canvas(const Canvas& over, Box b) {
+    window_ = SDL_CreatePopupWindow(over.window_, over.toWindow(b.x), over.toWindow(b.y), over.toWindow(b.w), over.toWindow(b.h),
+                                    SDL_WINDOW_POPUP_MENU | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
+    if (window_) prepare();
+}
+
+void Canvas::prepare() {
     renderer_ = SDL_CreateRenderer(window_, nullptr);
     if (!renderer_) return;
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);

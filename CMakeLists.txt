@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(kwomo VERSION 0.12.0 LANGUAGES C CXX)
+project(kwomo VERSION 0.13.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,7 +31,7 @@ file(GLOB ICONS assets/icons/*.png)
 add_custom_command(OUTPUT ${EMBEDDED}
     COMMAND ${CMAKE_COMMAND} -DOUT=${EMBEDDED} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/assets
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
-    DEPENDS cmake/embed.cmake assets/AtkinsonHyperlegibleNext-Medium.ttf assets/AtkinsonHyperlegibleMono-Medium.ttf ${ICONS})
+    DEPENDS cmake/embed.cmake assets/AtkinsonHyperlegibleNext-Medium.ttf assets/AtkinsonHyperlegibleMono-Medium.ttf assets/sounds/welcome.mp3 assets/sounds/skip.mp3 ${ICONS})
 
 add_executable(kwomo WIN32 src/main.cpp src/App.cpp src/Canvas.cpp ${EMBEDDED})
 target_include_directories(kwomo SYSTEM PRIVATE third_party)

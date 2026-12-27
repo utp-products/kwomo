@@ -32,6 +32,7 @@ struct Now {
     int kbps = 0;
     Format format;
     std::array<float, 2> peak{};                 // left and right, 0 to 1
+    bool spoken = false;                         // someone is speaking, whatever the music is doing
     std::array<float, 2> needle{};               // where a VU meter's would be: 1 is 0 VU
 };
 
@@ -54,6 +55,9 @@ public:
     void stop();
     void seek(double seconds);
     void setVolume(float v);                     // 0 to 1, as the ear hears it
+    // Someone speaks: one channel, at rate(). Whatever is playing waits, and carries on from the same place. Anything you do
+    // to the music in the meantime hushes them.
+    void speak(std::vector<float> words);
 
     Now now();
     int rate() const { return rate_; }
@@ -73,6 +77,7 @@ private:
 
     void run();
     void restart(unsigned id, double from);      // needs the lock
+    void fadeOut();                              // needs the lock
     unsigned after(unsigned id) const;
     unsigned following(unsigned id, bool gave);  // after(), for the reader: gives up on a loop with no sound in it
     size_t place(unsigned id) const;             // in queue_, or its size
@@ -105,6 +110,10 @@ private:
     std::array<float, 2> last_{}, peak_{}, needle_{}, speed_{};
     std::vector<float> tail_;                    // the last moment of what was playing before a jump, fading out
     size_t tailAt_ = 0;
+    std::vector<float> voice_;
+    size_t voiceAt_ = 0;
+    float voiceGain_ = 0;
+    bool hush_ = false;
     std::thread thread_;
 };
 

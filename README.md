@@ -13,7 +13,7 @@ there's room.
 kWomo runs on its own, on any Linux desktop. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.12.0).** It has its first three modules. The welcome isn't in it yet. [See what's coming](ROADMAP.md).
+**This is an early build (0.13.0).** It has its first three modules. [See what's coming](ROADMAP.md).
 
 ## Install
 
@@ -21,7 +21,7 @@ On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releas
 
 ```bash
 sudo apt update
-sudo apt install ./kwomo_0.12.0_debian13_amd64.deb
+sudo apt install ./kwomo_0.13.0_debian13_amd64.deb
 ```
 
 It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your menu. To remove it: `sudo apt remove kwomo`.
@@ -157,4 +157,4 @@ join two halves of a pure tone and fail if there is a click between them.
 License, in `assets/OFL.txt`). kWomo itself is MIT.
 The FFmpeg module calls [FFmpeg](https://ffmpeg.org) (LGPL 2.1 or later, or GPL, depending on how yours was built) and contains none of it.
 
-The name kWomo, its icon and its banner are Uncle Tallest Productions marks and are not covered by the MIT licence.
+The name kWomo, its icon, its banner and Uncle Tallest's voice (`assets/sounds`) belong to Uncle Tallest Productions and are not covered by the MIT licence.

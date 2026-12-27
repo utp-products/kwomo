@@ -1,5 +1,8 @@
 #include "Decoder.h"
 
+#include <SDL3/SDL_audio.h>
+#include <SDL3/SDL_stdinc.h>
+
 #include "File.h"
 #include "Modules.h"
 
@@ -277,6 +280,22 @@ std::unique_ptr<Decoder> openDecoder(const std::string& path, std::string& why) 
         d = askModules(path, theirs);            // or has the wrong name
     }
     return d;
+}
+
+std::vector<float> decodeClip(const unsigned char* mp3, size_t size, int rate) {
+    drmp3_config have{};
+    drmp3_uint64 frames = 0;
+    float* all = drmp3_open_memory_and_read_pcm_frames_f32(mp3, size, &have, &frames, nullptr);
+    std::vector<float> out;
+    if (!all) return out;
+    const SDL_AudioSpec from{SDL_AUDIO_F32, static_cast<int>(have.channels), static_cast<int>(have.sampleRate)}, to{SDL_AUDIO_F32, 1, rate};
+    Uint8* got = nullptr;
+    int bytes = 0;
+    if (SDL_ConvertAudioSamples(&from, reinterpret_cast<const Uint8*>(all), static_cast<int>(frames * have.channels * sizeof(float)), &to, &got, &bytes))
+        out.assign(reinterpret_cast<const float*>(got), reinterpret_cast<const float*>(got) + static_cast<size_t>(bytes) / sizeof(float));
+    SDL_free(got);
+    drmp3_free(all, nullptr);
+    return out;
 }
 
 } // namespace kwomo

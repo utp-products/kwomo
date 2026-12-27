@@ -2,7 +2,7 @@
 
 1. Set the version in `CMakeLists.txt`, `src/main.cpp`, `src/App.cpp` and `README.md`. In `CHANGELOG.md`, rename **Next** to
    the version: that part becomes the release notes. Commit and push.
-2. Tag it and push the tag: `git tag v0.12.0 && git push origin v0.12.0`.
+2. Tag it and push the tag: `git tag v0.13.0 && git push origin v0.13.0`.
 3. The mirror carries the tag to GitHub, where the **Release** action builds, tests and installs a package for Debian 13 and
    Ubuntu 26.04.
 4. On GitHub's releases page there's now a **draft** with the packages. Read it over and press **Publish**. Until then only
@@ -22,3 +22,9 @@ file is in it.
 ## Adding another system
 
 Add its container to `matrix.on` in `.github/workflows/release.yml` if it uses `.deb`. Try `sh packaging/deb.sh` on it first.
+
+## A new recording of Uncle Tallest
+
+Replace `welcome.mp3` or `skip.mp3` in `assets/sounds`. They're one channel at 96 kbit/s:
+`ffmpeg -i new.wav -map_metadata -1 -b:a 96k assets/sounds/welcome.mp3`. For a new welcome, add one to `kEdition` in `src/App.cpp` too,
+and everyone hears it once. Keep the original recordings: these are smaller copies.

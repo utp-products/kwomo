@@ -23,6 +23,7 @@ enum class Face { Sans, Mono };
 class Canvas {
 public:
     Canvas(const char* title, int w, int h);
+    Canvas(const Canvas& over, Box b);           // a menu that hangs from another window, and may stick out of it
     ~Canvas();
     Canvas(const Canvas&) = delete;
     Canvas& operator=(const Canvas&) = delete;
@@ -58,6 +59,7 @@ private:
     struct Key { Face face; int px; int code; bool operator<(const Key& o) const {
         return face != o.face ? face < o.face : px != o.px ? px < o.px : code < o.code; } };
     const Glyph& glyph(Key k);
+    void prepare();
     SDL_FRect px(Box b) const;
 
     SDL_Window* window_ = nullptr;

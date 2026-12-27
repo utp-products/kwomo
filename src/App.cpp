@@ -8,18 +8,24 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
 
+extern const unsigned char kWelcome[], kSkip[];  // Uncle Tallest. Made from assets/sounds when kWomo is built
+extern const unsigned kWelcomeSize, kSkipSize;
+
 namespace fs = std::filesystem;
 
 namespace kwomo {
 namespace {
 
-constexpr float kPad = 8, kGap = 6, kRow = 26, kFoot = 28, kButton = 32, kSeek = 16, kBar = 12, kItem = 25;
+constexpr int kEdition = 1;                      // of the welcome. One more for each new recording: everyone hears it once
+constexpr float kWelcomeOneIn = 20, kSkipOneIn = 50;            // starts, and skips
+constexpr float kPad = 8, kGap = 6, kRow = 26, kFoot = 28, kButton = 32, kSeek = 16, kBar = 12, kItem = 25, kMore = 20;
 constexpr int kLeast = 190;                      // narrowest useful window
 
 // The smaller the window, the less the display says.
@@ -100,6 +106,7 @@ App::~App() {
     helpers_.clear();
     SDL_DestroyAudioStream(sound_);              // stops the sound card before the engine goes
     engine_.reset();
+    hanging_.reset();
     popped_.canvas.reset();
     main_.canvas.reset();
     SDL_Quit();
@@ -121,7 +128,7 @@ static bool startAudio() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.12.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.13.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");          // or the click that brings a window forward does nothing else
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
@@ -205,6 +212,8 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
     }
     wanted_.clear();
     if (ask) askFirst(main_, kPad, kPad, *ask);
+    // The first time, and now and then after that. Never when you came to play something.
+    if (files.empty() && (welcomed_ >= kEdition ? lucky(kWelcomeOneIn) : uncle_ > 0) && speak(kWelcome, kWelcomeSize)) welcomed_ = kEdition;
     return true;
 }
 
@@ -218,7 +227,7 @@ void App::run() {
         const bool needles = look_.gear == Look::Needles || look_.gear == Look::Reels;
         const bool meters = stepFor(main_.canvas->width(), main_.canvas->height()) >= (look_.gear == Look::Bars ? 3 : 2);
         const bool falling = now_.peak[0] > 0.004f || now_.peak[1] > 0.004f || now_.needle[0] > 0.01f || now_.needle[1] > 0.01f;
-        if (now_.state == Now::Playing) wait = seen ? (meters ? needles ? 16 : 33 : 200) : 1000;
+        if (now_.state == Now::Playing || now_.spoken) wait = seen ? (meters ? needles ? 16 : 33 : 200) : 1000;
         else if (meters && seen && falling && !silent_) wait = needles ? 16 : 33;
         else if (!silent_) wait = 200;
         if (noteUntil_) wait = std::min<int>(wait < 0 ? 5000 : wait, static_cast<int>(noteUntil_ > t ? noteUntil_ - t + 1 : 1));
@@ -226,6 +235,7 @@ void App::run() {
 
         if (!helpers_.empty()) wait = std::min<int>(wait < 0 ? 250 : wait, t < lively_ ? 40 : 250);
         for (const auto& h : helpers_) if (h->gliding) wait = std::min(wait, 16);
+        if (hanging_) wait = std::min<int>(wait < 0 ? 30 : wait, 30);
 
         SDL_Event e;
         if (SDL_WaitEventTimeout(&e, wait)) {
@@ -235,12 +245,18 @@ void App::run() {
             } while (!quit_ && SDL_PollEvent(&e));
         }
         if (quit_) break;
+        // X11 says nothing about a press on another program while a menu is open, so look.
+        if (hanging_ && !std::strcmp(SDL_GetCurrentVideoDriver(), "x11")) {
+            if (!SDL_GetGlobalMouseState(nullptr, nullptr)) menu_.settled = true;      // the press that opened it is over
+            else if (menu_.settled && !SDL_GetMouseFocus()) closeMenu();
+        }
         const Uint64 after = SDL_GetTicks();
         if (fitAt && after >= fitAt) { fitAt = 0; fit(); }
         if (noteUntil_ && after >= noteUntil_) { noteUntil_ = 0; note_.clear(); dirty_ = true; }
 
         const Now was = now_;
         now_ = engine_->now();
+        if (now_.spoken != was.spoken) dirty_ = true;
         if (now_.id != was.id || now_.state != was.state) {
             current_ = now_.id ? list_.find(now_.id) : -1;
             if (now_.id != was.id) moved();
@@ -252,14 +268,14 @@ void App::run() {
             SDL_SetWindowTitle(main_.canvas->window(), current_ >= 0 ? (list_.at(current_).label() + " - kWomo").c_str() : "kWomo");
             dirty_ = true;
         }
-        if (now_.state == Now::Playing) quietSince_ = 0;
+        if (now_.state == Now::Playing || now_.spoken) quietSince_ = 0;
         else if (!silent_) {                     // let the sound card rest once the last of it has faded and the meters are down
             if (!quietSince_) quietSince_ = after;
             else if (after - quietSince_ > 400 && (!falling || after - quietSince_ > 3000)) { SDL_PauseAudioStreamDevice(sound_); silent_ = true; }
         }
         helpersHear();
         const bool turned = helpersSpeak();
-        if (dirty_ || turned || (seen && (now_.state == Now::Playing || falling))) draw();
+        if (dirty_ || turned || (seen && (now_.state == Now::Playing || now_.spoken || falling))) draw();
     }
 }
 
@@ -275,8 +291,13 @@ void App::draw() {
         popped_.hot.clear();
         c.begin(look_.back);
         drawList(popped_, {kPad, kPad, c.width() - 2 * kPad, c.height() - 2 * kPad});
-        if (menu_.on == &popped_) drawMenu(c);
+        if (menu_.on == &popped_ && !hanging_) drawMenu(c, menu_.box);
         c.end();
+    }
+    if (hanging_ && all) {
+        hanging_->begin(look_.panel);
+        drawMenu(*hanging_, {0, 0, hanging_->width(), hanging_->height()});
+        hanging_->end();
     }
     reveal_ = false;
     listen();
@@ -328,7 +349,7 @@ void App::drawMain() {
     y += kButton + kGap;
 
     if (!alone && c.height() - y > 60) drawList(v, {kPad, y, w, c.height() - y - kPad});
-    if (menu_.on == &main_) drawMenu(c);
+    if (menu_.on == &main_ && !hanging_) drawMenu(c, menu_.box);
     c.end();
 }
 
@@ -652,7 +673,7 @@ void App::drawDisplay(Canvas& c, Box b, int step) {
     const Box in{b.x + 10, b.y + 7, b.w - 20, b.h - 14};
     const bool some = now_.id != 0 && current_ >= 0;
     const bool hidden = folded_ || popped_.canvas;
-    const std::string title = hidden && !note_.empty() ? note_ : some ? list_.at(current_).label() : list_.empty() ? "Drop some music here" : "kWomo";
+    const std::string title = hidden && !note_.empty() ? note_ : some ? list_.at(current_).label() : now_.spoken ? "Uncle Tallest" : list_.empty() ? "Drop some music here" : "kWomo";
     const float big = step == 3 ? 24 : 17, top = step == 3 ? 30 : 22;
     const bool digits = step >= 2 && (look_.gear == Look::Disc || look_.gear == Look::Pocket);     // those show the time their own way
     const std::string time = some && !digits ? clock(seekTo_ >= 0 ? static_cast<double>(seekTo_) * now_.length : now_.seconds) : "";
@@ -842,20 +863,37 @@ void App::drawList(View& v, Box b) {
     c.text(foot, {x + 4, y, right - x - 4, kFoot}, 13, look_.soft, Face::Sans, Canvas::Centre);
 }
 
-void App::drawMenu(Canvas& c) {
-    c.fill(menu_.box, look_.panel);
+void App::drawMenu(Canvas& c, Box b) {
+    c.fill(b, look_.panel);
+    const int all = static_cast<int>(menu_.items.size());
+    const bool more = menu_.shown < all;
     for (int i = 0; i < menu_.shown; ++i) {
-        const Box r{menu_.box.x + 1, menu_.box.y + 1 + static_cast<float>(i) * kItem, menu_.box.w - 2, kItem};
-        const int item = menu_.first + i, last = static_cast<int>(menu_.items.size()) - 1;
+        const Box r{b.x + 1, b.y + 1 + static_cast<float>(i) * kItem, b.w - 2 - (more ? kMore : 0), kItem};
+        const int item = menu_.first + i;
         const bool lit = item == menu_.lit;
         if (lit) c.fill(r, look_.accent);
         const Menu::Item& it = menu_.items[static_cast<size_t>(item)];
-        c.text(it.label, {r.x + 10, r.y, r.w - 20, r.h}, 14, lit ? look_.onAccent : it.press ? look_.text : look_.soft);
-        const Box edge{r.x + r.w - 18, r.y, 14, r.h};
-        if (!i && item) c.icon(Icon::Fold, edge, lit ? look_.onAccent : look_.soft);
-        if (i == menu_.shown - 1 && item < last) c.icon(Icon::Unfold, edge, lit ? look_.onAccent : look_.soft);
+        if (it.slide) {
+            const float left = r.x + 10, wide = r.w - 20, y = r.y + r.h / 2, knob = left + 5 + it.at * (wide - 10);
+            c.fill({left, y - 2, wide, 4}, lit ? look_.onAccent : look_.line);
+            if (!lit) c.fill({left, y - 2, knob - left, 4}, look_.accent);
+            c.fill({knob - 5, y - 7, 10, 14}, lit ? look_.onAccent : look_.text);
+        } else c.text(it.label, {r.x + 10, r.y, r.w - 20, r.h}, 14, lit ? look_.onAccent : it.press ? look_.text : look_.soft);
     }
-    c.frame(menu_.box, look_.soft);
+    if (more) {                                  // there's more than fits: an arrow at each end that has some, and how far along this is
+        const Box side{b.x + b.w - 1 - kMore, b.y + 1, kMore, b.h - 2};
+        c.fill(side, look_.glass);
+        const auto arrow = [&](float y, float point) {
+            const float x = side.x + side.w / 2;
+            c.line(x - 6, y - point, x, y + point, 2.5f, look_.warm);
+            c.line(x, y + point, x + 6, y - point, 2.5f, look_.warm);
+        };
+        if (menu_.first > 0) arrow(side.y + kMore / 2, -3);
+        if (menu_.first + menu_.shown < all) arrow(side.y + side.h - kMore / 2, 3);
+        const float run = side.h - 2 * kMore, part = static_cast<float>(menu_.shown) / static_cast<float>(all);
+        if (run > 12) c.fill({side.x + side.w / 2 - 2, side.y + kMore + run * static_cast<float>(menu_.first) / static_cast<float>(all), 4, run * part}, look_.accent);
+    }
+    c.frame(b, look_.soft);
 }
 
 void App::button(View& v, Name n, Box b, const std::string& label, std::function<void()> press, bool strong) {
@@ -886,6 +924,7 @@ void App::slider(View& v, Name n, Box b, float at, std::function<void(float)> sl
 // ---------------------------------------------------------------- input
 
 App::View* App::viewOf(SDL_WindowID id) {
+    if (hanging_ && id == hanging_->id()) return menu_.on;
     if (main_.canvas && id == main_.canvas->id()) return &main_;
     if (popped_.canvas && id == popped_.canvas->id()) return &popped_;
     for (const auto& h : helpers_) if (h->view.canvas && id == h->view.canvas->id()) return &h->view;
@@ -956,6 +995,14 @@ void App::handle(const SDL_Event& e) {
         dirty_ = true;
         return;
     }
+    // The menu's own window. What happens there, happens to the menu; its mouse and keys go the usual way.
+    const bool menus = hanging_ && e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST && e.window.windowID == hanging_->id();
+    if (menus) {
+        if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) closeMenu();     // you went to another program
+        dirty_ = true;
+        return;
+    }
+    if (hanging_ && e.type == SDL_EVENT_WINDOW_FOCUS_LOST && SDL_GetKeyboardFocus() == hanging_->window()) return;      // only as far as the menu
     switch (e.type) {
     case SDL_EVENT_QUIT: quit_ = true; break;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -1002,8 +1049,9 @@ void App::handle(const SDL_Event& e) {
 
 void App::mouse(View& v, const SDL_Event& e) {
     const bool move = e.type == SDL_EVENT_MOUSE_MOTION;
-    v.mx = v.canvas->fromWindow(move ? e.motion.x : e.button.x);
-    v.my = v.canvas->fromWindow(move ? e.motion.y : e.button.y);
+    const bool inMenu = hanging_ && (move ? e.motion.windowID : e.button.windowID) == hanging_->id();
+    v.mx = inMenu ? menu_.box.x + hanging_->fromWindow(move ? e.motion.x : e.button.x) : v.canvas->fromWindow(move ? e.motion.x : e.button.x);
+    v.my = inMenu ? menu_.box.y + hanging_->fromWindow(move ? e.motion.y : e.button.y) : v.canvas->fromWindow(move ? e.motion.y : e.button.y);
     dirty_ = true;
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) { // some window managers have SDL report one press twice, sooner than any hand could
         const bool echo = e.button.button == pressed_ && e.button.timestamp - pressedAt_ < 45 * SDL_NS_PER_MS;
@@ -1012,11 +1060,14 @@ void App::mouse(View& v, const SDL_Event& e) {
         if (echo) return;
     }
     if (menu_.on) {
-        const int over = menu_.on == &v && menu_.box.has(v.mx, v.my)
+        const int over = menu_.on == &v && (!hanging_ || inMenu) && menu_.box.has(v.mx, v.my)
             ? menu_.first + std::clamp(static_cast<int>((v.my - menu_.box.y - 1) / kItem), 0, menu_.shown - 1) : -1;
-        const bool words = over >= 0 && !menu_.items[static_cast<size_t>(over)].press;
+        const bool words = over >= 0 && !menu_.items[static_cast<size_t>(over)].live();
+        const auto slid = [&] { slideMenu((v.mx - menu_.box.x - 16) / (menu_.box.w - 32)); };
+        if (menu_.sliding && menu_.on == &v && move) { slid(); return; }
         if (move) { if (over >= 0 && !words) lightMenu(over); return; }
-        if (e.type == SDL_EVENT_MOUSE_BUTTON_UP) return;
+        if (e.type == SDL_EVENT_MOUSE_BUTTON_UP) { menu_.sliding = false; return; }
+        if (over >= 0 && menu_.items[static_cast<size_t>(over)].slide) { lightMenu(over); menu_.sliding = true; slid(); return; }
         if (words) return;
         if (over >= 0) { pick(over); return; }
         closeMenu();                             // pressed somewhere else: that only shuts it
@@ -1111,6 +1162,10 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
         switch (k.key) {
         case SDLK_UP: stepMenu(-1); return;
         case SDLK_DOWN: stepMenu(1); return;
+        case SDLK_LEFT: case SDLK_RIGHT:
+            if (menu_.lit < 0 || !menu_.items[static_cast<size_t>(menu_.lit)].slide) { closeMenu(); return; }
+            slideMenu(menu_.items[static_cast<size_t>(menu_.lit)].at + nudge * 0.1f);
+            return;
         case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (menu_.lit >= 0) pick(menu_.lit); return;
         case SDLK_LSHIFT: case SDLK_RSHIFT: case SDLK_LCTRL: case SDLK_RCTRL: return;
         default: closeMenu(); return;
@@ -1396,6 +1451,7 @@ void App::openSkins(View& v, float x, float y) {
     menu_ = {};
     skins_ = findSkins(home() + "skins");
     menu_.items.push_back({"Modules...", [this, &v, x, y] { openModules(v, x, y); }, {}});
+    menu_.items.push_back({"Uncle Tallest...", [this, &v, x, y] { openUncle(v, x, y); }});
     for (const Skin& k : skins_) {
         if (k.name == skin_) menu_.lit = static_cast<int>(menu_.items.size());
         menu_.items.push_back({k.name, [this, n = k.name] { wear(n); }, [this, l = k.look] { look_ = l; }});
@@ -1408,11 +1464,23 @@ void App::placeMenu(View& v, float x, float y) {
     float w = 0;
     for (const auto& i : menu_.items) w = std::max(w, v.canvas->textWidth(i.label, 14, Face::Sans) + 24);
     const int n = static_cast<int>(menu_.items.size());
-    menu_.shown = std::clamp(static_cast<int>((v.canvas->height() - 4) / kItem), 1, n);
-    if (menu_.shown < n) w += 16;
-    w = std::min(w, v.canvas->width() - 4);
-    const float h = static_cast<float>(menu_.shown) * kItem + 2;
-    menu_.box = {std::max(0.0f, std::min(x, v.canvas->width() - w - 2)), std::max(0.0f, std::min(y, v.canvas->height() - h - 2)), w, h};
+    const auto fit = [&](float wide, float tall) {
+        menu_.shown = std::clamp(static_cast<int>((tall - 4) / kItem), 1, n);
+        const float mw = std::min(w + (menu_.shown < n ? kMore : 0), wide - 4), mh = static_cast<float>(menu_.shown) * kItem + 2;
+        menu_.box = {x, y, mw, mh};
+    };
+    SDL_Rect screen{};                           // a window of its own can stick out of this one, up to the size of the screen
+    if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(v.canvas->window()), &screen) && screen.h > 0) {
+        fit(v.canvas->fromWindow(static_cast<float>(screen.w)), v.canvas->fromWindow(static_cast<float>(screen.h)));
+        hanging_ = std::make_unique<Canvas>(*v.canvas, menu_.box);
+        if (hanging_->ok() && SDL_ShowWindow(hanging_->window())) hanging_->begin(look_.panel);
+        else hanging_.reset();
+    }
+    if (!hanging_) {
+        fit(v.canvas->width(), v.canvas->height());
+        menu_.box.x = std::max(0.0f, std::min(x, v.canvas->width() - menu_.box.w - 2));
+        menu_.box.y = std::max(0.0f, std::min(y, v.canvas->height() - menu_.box.h - 2));
+    }
     menu_.on = &v;
     if (menu_.lit >= 0) lightMenu(menu_.lit);
     dirty_ = true;
@@ -1430,13 +1498,54 @@ void App::stepMenu(int by) {
     int at = menu_.lit < 0 && by < 0 ? 0 : menu_.lit;
     for (int i = 0; i < n; ++i) {
         at = (at + by + n) % n;
-        if (menu_.items[static_cast<size_t>(at)].press) { lightMenu(at); return; }
+        if (menu_.items[static_cast<size_t>(at)].live()) { lightMenu(at); return; }
     }
+}
+
+void App::slideMenu(float to) {
+    Menu::Item& it = menu_.items[static_cast<size_t>(menu_.lit)];
+    it.at = to < 0.04f ? 0 : std::min(to, 1.0f);                 // the end is easy to find
+    it.slide(it.at);
+    dirty_ = true;
+}
+
+bool App::lucky(float oneIn) { return std::uniform_real_distribution<float>(0, 1)(dice_) < uncle_ / oneIn; }
+
+bool App::speak(const unsigned char* clip, unsigned size) {
+    if (!sound_ || volume_ <= 0) return false;
+    std::vector<float> words = decodeClip(clip, size, engine_->rate());
+    if (words.empty()) return false;
+    engine_->speak(std::move(words));
+    now_.spoken = true;
+    if (silent_) { SDL_ResumeAudioStreamDevice(sound_); silent_ = false; }
+    quietSince_ = 0;
+    return true;
+}
+
+void App::openUncle(View& v, float x, float y) {
+    closeMenu();
+    menu_ = {};
+    const auto often = [](float at) -> std::string {
+        if (at <= 0) return "Never, unless you wake him";
+        return "About 1 start in " + std::to_string(std::lround(kWelcomeOneIn / at)) + ", and 1 skip in " + std::to_string(std::lround(kSkipOneIn / at));
+    };
+    menu_.items.push_back({"Wake Uncle Tallest", [this] {
+        if (!speak(kWelcome, kWelcomeSize)) say(sound_ ? "Turn the volume up first" : "There's no sound device to play on");
+    }});
+    menu_.items.push_back({"How often he speaks up by himself:"});
+    Menu::Item s;
+    s.at = uncle_;
+    s.slide = [this, often](float at) { uncle_ = at; menu_.items.back().label = often(at); };
+    menu_.items.push_back(std::move(s));
+    menu_.items.push_back({often(0.1f)});        // about as long as it gets, for the width
+    placeMenu(v, x, y);
+    menu_.items.back().label = often(uncle_);
 }
 
 void App::closeMenu() {
     if (!menu_.on) return;
     menu_.on = nullptr;
+    hanging_.reset();
     for (const Skin& k : skins_) if (k.name == skin_) look_ = k.look;     // back from any that was only being tried
     dirty_ = true;
 }
@@ -1604,8 +1713,8 @@ void App::obey(Helper& h, const std::string& line) {
     else if (what == "say") say(h.info.name + ": " + j.textOf("text"));
     else if (what == "play") { if (now_.state != Now::Playing && !list_.empty()) playPause(); }
     else if (what == "pause") { if (now_.state == Now::Playing) playPause(); }
-    else if (what == "next") step(1);
-    else if (what == "previous") step(-1);
+    else if (what == "next") step(1, false);
+    else if (what == "previous") step(-1, false);
     else if (what == "seek" && number("at", v)) { if (now_.id) engine_->seek(std::clamp(v, 0.0, std::max(0.0, now_.length))); }
     else if (what == "volume" && number("to", v)) setVolume(static_cast<float>(std::clamp(v, 0.0, 1.0)));
     if (what == "play" || what == "pause" || what == "next" || what == "previous") now_ = engine_->now();
@@ -1723,7 +1832,7 @@ void App::drawHelper(Helper& h) {
         const float s = std::max(24.0f, page.h * page.h / tall);
         c.fill({b.x + b.w - 5, page.y + (page.h - s) * h.scroll / last, 3, s}, mixed(0.5f));
     }
-    if (menu_.on == &v) drawMenu(c);
+    if (menu_.on == &v && !hanging_) drawMenu(c, menu_.box);
     c.end();
 }
 
@@ -1995,7 +2104,7 @@ void App::playPause() {
     if (on && silent_) { SDL_ResumeAudioStreamDevice(sound_); silent_ = false; }
 }
 
-void App::step(int by) {
+void App::step(int by, bool byHand) {
     if (current_ < 0) { select(selected_ + by); return; }
     const int at = static_cast<int>(std::find(plays_.begin(), plays_.end(), now_.id) - plays_.begin());
     int to = at + by;
@@ -2005,6 +2114,7 @@ void App::step(int by) {
     const bool paused = now_.state == Now::Paused;
     sound(list_.find(plays_[static_cast<size_t>(to)]));
     if (paused) engine_->pause(true);
+    else if (by > 0 && byHand && !stirred_ && lucky(kSkipOneIn)) stirred_ = speak(kSkip, kSkipSize);      // "'m up." The next song waits for him
 }
 
 void App::select(int i) {
@@ -2173,6 +2283,8 @@ void App::loadSettings() {
         if (k == "agreed")                       // to what a module said it sends
             if (const size_t tab = line.find('\t', eq); tab != std::string::npos) agreed_[line.substr(eq + 1, tab - eq - 1)] = line.substr(tab + 1);
         if (k == "skin") skin_ = line.substr(eq + 1);
+        if (k == "uncle") uncle_ = static_cast<float>(std::clamp(v, 0.0, 1.0));
+        if (k == "welcomed") welcomed_ = static_cast<int>(v);
         if (k == "shuffle") shuffle_ = v != 0;
         if (k == "repeat") loop_ = v == 1 ? Engine::All : v == 2 ? Engine::One : Engine::Once;
     }
@@ -2186,7 +2298,8 @@ void App::saveSettings() {
     out << "volume=" << volume_ << "\nwidth=" << static_cast<int>(main_.canvas ? main_.canvas->width() : 420)
         << "\nheight=" << (alone || !main_.canvas ? tall_ : static_cast<int>(main_.canvas->height())) << "\nfolded=" << (folded_ ? 1 : 0)
         << "\ntrack=" << (!remember_ ? lastTrack_ : current_ >= 0 ? current_ : selected_)
-        << "\nshuffle=" << (shuffle_ ? 1 : 0) << "\nrepeat=" << static_cast<int>(loop_) << "\nskin=" << skin_ << '\n';
+        << "\nshuffle=" << (shuffle_ ? 1 : 0) << "\nrepeat=" << static_cast<int>(loop_) << "\nskin=" << skin_
+        << "\nuncle=" << uncle_ << "\nwelcomed=" << welcomed_ << '\n';
     for (const auto& h : helpers_)
         out << "module=" << (h->view.canvas ? static_cast<int>(h->view.canvas->width()) : h->wide) << ' '
             << (h->view.canvas ? static_cast<int>(h->view.canvas->height()) : h->tall) << ' ' << h->info.id << '\n';
