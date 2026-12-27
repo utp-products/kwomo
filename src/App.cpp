@@ -129,7 +129,7 @@ static bool startAudio() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.14.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.14.1", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");          // or the click that brings a window forward does nothing else
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
@@ -436,7 +436,7 @@ void App::ladder(Canvas& c, Box b, int channel) {
     const int n = 12;
     const float h = (b.h - 14) / n;
     for (int i = 0; i < n; ++i) {
-        const bool on = db > -kHot - 33 + static_cast<float>(i) * 3.3f, hot = i >= n - 2;
+        const bool on = db > -36 + static_cast<float>(i) * 3.3f, hot = i >= n - 2;
         c.fill({b.x, b.y + b.h - 14 - static_cast<float>(i + 1) * h, b.w, h - 2}, on ? hot ? look_.warm : look_.lit : look_.dark);
     }
     c.text(channel ? "R" : "L", {b.x - 6, b.y + b.h - 13, b.w + 12, 13}, 11, look_.lit, Face::Mono, Canvas::Centre);

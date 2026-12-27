@@ -4,8 +4,7 @@ This is our plan, not a promise. There are no dates, and the order can change.
 
 ## Next
 
-- **A Windows installer,** so kWomo is in the Start menu and Windows knows it plays music.
-- **M4A and WMA on Windows,** after that.
+- **M4A and WMA on Windows.**
 
 ## Later, in no particular order
 

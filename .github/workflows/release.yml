@@ -77,7 +77,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sh source/packaging/notes.sh "${GITHUB_REF_NAME#v}" > notes.md
-          sha256sum kwomo_*.deb kwomo_*_windows_x64.zip | tee SHA256SUMS
+          sha256sum kwomo_*.deb kwomo_*_windows_x64* | tee SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --notes-file notes.md --generate-notes \
-            --title "kWomo ${GITHUB_REF_NAME#v}" kwomo_*.deb kwomo_*_windows_x64.zip SHA256SUMS
+            --title "kWomo ${GITHUB_REF_NAME#v}" kwomo_*.deb kwomo_*_windows_x64* SHA256SUMS

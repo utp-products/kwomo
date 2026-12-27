@@ -13,7 +13,7 @@ there's room.
 kWomo runs on its own, on any Linux desktop and on Windows. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.14.0).** It has its first three modules. [See what's coming](ROADMAP.md).
+**This is an early build (0.14.1).** It has its first three modules. [See what's coming](ROADMAP.md).
 
 ## Install
 
@@ -23,23 +23,24 @@ On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releas
 
 ```bash
 sudo apt update
-sudo apt install ./kwomo_0.14.0_debian13_amd64.deb
+sudo apt install ./kwomo_0.14.1_debian13_amd64.deb
 ```
 
 It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your menu. To remove it: `sudo apt remove kwomo`.
 
 ### Windows
 
-1. Download the `windows_x64.zip` from the releases page.
-2. Right-click it, choose **Extract All**, and put the folder where you want to keep it.
-3. Open `kwomo.exe` in that folder. Windows may warn you, because kWomo isn't signed. Choose **More info**, then **Run anyway**.
+Download the file ending in `setup.exe` from the releases page and open it. Windows may warn you, because kWomo isn't signed. Choose **More info**, then
+**Run anyway**. It installs only for you, so it doesn't need an administrator.
+
+kWomo is then in the Start menu. To open a song with it from Explorer, right-click the song and choose **Open with**.
 
 It plays MP3, FLAC and WAV. M4A, Ogg, Opus and WMA don't work on Windows yet.
 
-To open a song with kWomo from Explorer, right-click it and choose **Open with**, then **Choose another app**, and find `kwomo.exe`. Windows remembers it
-after that. An installer that does this for you comes next.
+To remove it, go to **Settings**, then **Apps**, then **Installed apps**. It keeps your settings unless you say otherwise.
 
-To remove kWomo, delete the folder. Your settings and last list are in `%AppData%\kwomo`. Delete that too if you don't want them.
+To run it without installing, download the `windows_x64.zip` instead, unpack it, and open `kwomo.exe`. To remove that one, delete the folder.
+Either way, your settings and last list are in `%AppData%\kwomo`.
 
 ## Build
 
@@ -63,7 +64,7 @@ cmake --build build -j && cmake --install build
 
 A copy in `~/.local` is the one that opens even if you install the package later. `which -a kwomo` lists every copy you have.
 
-To build the Windows zip, run `sh packaging/windows.sh` on Linux. The top of that file says what it needs.
+To build the Windows installer and zip, run `sh packaging/windows.sh` on Linux. The top of that file says what it needs.
 
 To make a `.deb` of your own, install `dpkg-dev` as well and run `sh packaging/deb.sh`. It fits the Debian or Ubuntu release you
 run it on.

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds the Windows zip on Linux: sh packaging/windows.sh
-# On Debian or Ubuntu it needs cmake, make, curl, zip and g++-mingw-w64-x86-64-posix.
+# Builds the Windows installer and zip on Linux: sh packaging/windows.sh
+# On Debian or Ubuntu it needs cmake, make, curl, zip, nsis and g++-mingw-w64-x86-64-posix.
 # The tests are left in build-windows/tests, to be run on Windows: .github/workflows/release.yml does.
 set -e
 cd "$(dirname "$0")/.."
@@ -21,7 +21,7 @@ cmake --build $b/make -j "$(nproc)"
 
 v=$(sed -n 's/^project(kwomo VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt)
 name=kwomo_${v}_windows_x64
-rm -rf $b/$name $b/$name.zip $b/tests
+rm -rf $b/$name $b/$name.zip $b/${name}_setup.exe $b/tests
 mkdir -p $b/$name $b/tests
 cp $b/make/kwomo.exe $b/make/kwomo-script.exe $s/bin/SDL3.dll $b/$name
 cp -r modules $b/$name/modules
@@ -34,4 +34,9 @@ x86_64-w64-mingw32-strip $b/$name/kwomo.exe $b/$name/kwomo-script.exe
 cp $b/make/kwomo_tests.exe $b/make/kwomo-script-test.exe $s/bin/SDL3.dll $b/tests
 cp -r $b/make/test-modules $b/tests/test-modules
 (cd $b && zip -qr $name.zip $name)
-ls -l $b/$name.zip
+
+# The installer, and a list of what it has to take away again
+(cd $b/$name && find . -type f | sort | sed 's|^\./||; s|/|\\|g; s|.*|Delete "$INSTDIR\\&"|'
+ cd ../.. && cd $b/$name && find . -mindepth 1 -type d | sort -r | sed 's|^\./||; s|/|\\|g; s|.*|RMDir "$INSTDIR\\&"|') > $b/uninstall.nsh
+makensis -V2 -WX -NOCD -DVERSION="$v" -DFROM="$PWD/$b/$name" -DLIST="$PWD/$b/uninstall.nsh" -DOUT="$PWD/$b/${name}_setup.exe" packaging/kwomo.nsi
+ls -l $b/$name.zip $b/${name}_setup.exe

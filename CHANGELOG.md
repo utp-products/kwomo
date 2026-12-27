@@ -2,6 +2,16 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## 0.14.1
+
+**New**
+
+- **A Windows installer.** It puts kWomo in the Start menu and under **Open with** for music and playlists, and it never needs an administrator. The zip is still there if you'd rather not install anything. If you have the zip already, your settings carry over, and you can delete the old folder.
+
+**Changed**
+
+- The Cassette deck's lights turn orange a little later, in line with the other skins.
+
 ## 0.14.0
 
 **New**

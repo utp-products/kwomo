@@ -21,7 +21,7 @@ jobs:
       - name: Get the tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git cmake make curl zip g++-mingw-w64-x86-64-posix
+          apt-get install -y --no-install-recommends ca-certificates git cmake make curl zip nsis g++-mingw-w64-x86-64-posix
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -29,7 +29,9 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: kwomo-windows
-          path: build-windows/kwomo_*.zip
+          path: |
+            build-windows/kwomo_*.zip
+            build-windows/kwomo_*_setup.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -88,6 +90,30 @@ jobs:
           $null = $p.CloseMainWindow()
           if (-not $p.WaitForExit(10000)) { "It didn't close"; exit 1 }
           if ($p.ExitCode) { "It closed with $($p.ExitCode)"; exit 1 }
+      - name: Install it, and take it away again
+        run: |
+          $setup = (Get-Item kwomo-windows/*_setup.exe).FullName
+          $here = "$env:LOCALAPPDATA\Programs\kWomo"
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\kWomo.lnk"
+          function Must($what, $good) { if ($good) { "ok: $what" } else { "FAIL: $what"; $script:bad = $true } }
+          function Go($exe, $how) { (Start-Process $exe $how -Wait -PassThru).ExitCode }
+          Must 'installs' ((Go $setup '/S') -eq 0)
+          Must 'is there, and in the Start menu' ((Test-Path "$here\kwomo.exe") -and (Test-Path $link))
+          Must 'is offered for FLAC' ((Get-Item 'HKCU:\Software\Classes\.flac\OpenWithProgids').GetValueNames() -contains 'kWomo.File')
+          Must 'is in the list of installed apps' (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\kWomo')
+          $p = Start-Process "$here\kwomo.exe" -PassThru
+          Start-Sleep 5
+          Must "won't install over an open one" ((Go $setup '/S') -eq 2)
+          $null = $p.CloseMainWindow()
+          $null = $p.WaitForExit(10000)
+          Must 'installs over a closed one' ((Go $setup '/S') -eq 0)
+          'mine' > "$here\modules\mine.txt"
+          $null = Go "$here\Uninstall.exe" '/S'
+          Start-Sleep 5                          # it carries on from a copy of itself
+          Must 'leaves only what it did not bring' (@(Get-ChildItem $here -Recurse -File).Name -join ',' -eq 'mine.txt')
+          Must 'leaves the Start menu and the registry' (-not (Test-Path $link) -and -not (Test-Path 'HKCU:\Software\kWomo') -and -not (Test-Path 'HKCU:\Software\Classes\kWomo.File'))
+          Must 'keeps your settings' (Test-Path "$env:APPDATA\kwomo\settings")
+          if ($bad) { exit 1 }
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
