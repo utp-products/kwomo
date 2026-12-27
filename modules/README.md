@@ -10,8 +10,9 @@ kWomo plays music by itself. A module adds something, and only if you want it. T
 Press **M**, or right-click anywhere but a song and choose **Modules...**, to turn one on or off. None is on until you say so, and
 kWomo remembers which you chose. Closing a module's window turns it off.
 
-**A script gets only what its `module.txt` asks for.** It can read the songs you play and files of the same name beside them, save in a folder of its
-own, and reach only the sites it names. kWomo can't check what it sends to those.
+**A script is held to a short list.** It can use the player's controls, read the songs in your list and files of the same name beside them, save in a
+folder of its own, and reach only the sites its `module.txt` names. It can read another module's saved files only if `module.txt` says so. kWomo
+can't check what it sends to those sites.
 
 **A program can do anything a program you run can do,** so only add ones you trust.
 

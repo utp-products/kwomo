@@ -90,8 +90,8 @@ FFmpeg's development files are there (see Build).
 Rebuild it when your system moves to a new major version of FFmpeg. Until you do, kWomo says the module didn't load and
 still plays MP3, FLAC and WAV. `kwomo --modules` lists what it found. To leave it out, build with `-DKWOMO_FFMPEG=OFF`.
 
-A module can be a script in Lua, which gets only what it asks for, or a program in any language. **[How to make one](modules/README.md)** has a
-complete one in six lines.
+A module can be a script in Lua, which is held to a short list of what it may do, or a program in any language, which can do anything a program
+you run can do, so only add ones you trust. **[How to make one](modules/README.md)** has a complete one in six lines.
 
 A module that handles sound loads into kWomo instead. To write one, start from `include/kwomo_module.h`. It is plain C, so any language that can build a shared library will do;
 `tests/module.c` is a complete one in under 50 lines. A module goes in the `modules` folder beside the program, in

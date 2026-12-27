@@ -16,8 +16,8 @@ What's new in each version, newest first. A release's notes on GitHub come from 
 
 **New**
 
-- **Windows,** in a basic version that plays MP3, FLAC and WAV. We've tried it on Windows 11. It should work on Windows 10, but nobody has told us yet. It's a zip: unpack it and open `kwomo.exe`. An installer comes next. [How to install it](https://github.com/utp-products/kwomo#windows).
-- **Modules can be scripts,** written in Lua, and need nothing installed to run them. A script gets only what it asks for: the songs you play and files of the same name beside them, a folder to save in, and the sites it names. kWomo can't check what it sends to those. [How to write one](https://github.com/utp-products/kwomo/blob/main/modules/README.md#a-script).
+- **Windows,** in a basic version that plays MP3, FLAC and WAV. We've tried it on Windows 11. Nobody has tried Windows 10. It's a zip: unpack it and open `kwomo.exe`. An installer comes next. [How to install it](https://github.com/utp-products/kwomo#windows).
+- **Modules can be scripts,** written in Lua, and need nothing installed to run them. A script is held to a short list: the player's controls, the songs in your list and files of the same name beside them, a folder to save in, and the sites it names. kWomo can't check what it sends to those sites. [How to write one](https://github.com/utp-products/kwomo/blob/main/modules/README.md#a-script).
 
 **Changed**
 
