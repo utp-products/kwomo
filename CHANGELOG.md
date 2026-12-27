@@ -2,7 +2,7 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
-## Next
+## 0.12.0
 
 **New**
 

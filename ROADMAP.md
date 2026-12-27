@@ -4,14 +4,6 @@ This is our plan, not a promise. There are no dates, and the order can change.
 
 ## Next
 
-Both are written and tested, but not released yet.
-
-- **Fetch lyrics.** A module that gets the words for your whole list from [LRCLIB](https://lrclib.net). It does nothing unless you
-  turn it on, and kWomo comes with no lyrics of its own.
-- **A place for modules to keep their files,** apart from the modules themselves, so replacing one doesn't lose what it saved.
-
-## Then
-
 - **A basic Windows version** that plays MP3, FLAC and WAV. kWomo builds for Windows, but nobody has run it there yet.
 - **M4A and WMA on Windows,** after that.
 

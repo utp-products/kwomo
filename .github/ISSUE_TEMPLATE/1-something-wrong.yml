@@ -27,7 +27,7 @@ body:
     attributes:
       label: kWomo version
       description: Type `kwomo --version` in a terminal to see it.
-      placeholder: 0.11.0
+      placeholder: 0.12.0
     validations:
       required: true
   - type: dropdown
