@@ -129,7 +129,7 @@ static bool startAudio() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.14.1", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.14.2", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");          // or the click that brings a window forward does nothing else
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
@@ -257,6 +257,7 @@ void App::run() {
 
         const Now was = now_;
         engine_->setZero(look_.zero);
+        engine_->setOnBeat(onBeat_);
         now_ = engine_->now();
         if (now_.spoken != was.spoken) dirty_ = true;
         if (now_.id != was.id || now_.state != was.state) {
@@ -1457,6 +1458,11 @@ void App::openSkins(View& v, float x, float y) {
     skins_ = findSkins(home() + "skins");
     menu_.items.push_back({"Modules...", [this, &v, x, y] { openModules(v, x, y); }, {}});
     menu_.items.push_back({"Uncle Tallest...", [this, &v, x, y] { openUncle(v, x, y); }});
+    if (look_.gear == Look::Needles || look_.gear == Look::Reels)
+        menu_.items.push_back({onBeat_ ? "Needles: use real physics" : "Needles: land on the beat", [this] {
+            onBeat_ = !onBeat_;
+            say(onBeat_ ? "The needles land on the beat" : "The needles have real weight");
+        }, {}});
     for (const Skin& k : skins_) {
         if (k.name == skin_) menu_.lit = static_cast<int>(menu_.items.size());
         menu_.items.push_back({k.name, [this, n = k.name] { wear(n); }, [this, l = k.look] { look_ = l; }});
@@ -2297,6 +2303,7 @@ void App::loadSettings() {
         if (k == "agreed")                       // to what a module said it sends
             if (const size_t tab = line.find('\t', eq); tab != std::string::npos) agreed_[line.substr(eq + 1, tab - eq - 1)] = line.substr(tab + 1);
         if (k == "skin") skin_ = line.substr(eq + 1);
+        if (k == "beat") onBeat_ = v != 0;
         if (k == "uncle") uncle_ = static_cast<float>(std::clamp(v, 0.0, 1.0));
         if (k == "welcomed") welcomed_ = static_cast<int>(v);
         if (k == "shuffle") shuffle_ = v != 0;
@@ -2313,7 +2320,7 @@ void App::saveSettings() {
         << "\nheight=" << (alone || !main_.canvas ? tall_ : static_cast<int>(main_.canvas->height())) << "\nfolded=" << (folded_ ? 1 : 0)
         << "\ntrack=" << (!remember_ ? lastTrack_ : current_ >= 0 ? current_ : selected_)
         << "\nshuffle=" << (shuffle_ ? 1 : 0) << "\nrepeat=" << static_cast<int>(loop_) << "\nskin=" << skin_
-        << "\nuncle=" << uncle_ << "\nwelcomed=" << welcomed_ << '\n';
+        << "\nbeat=" << onBeat_ << "\nuncle=" << uncle_ << "\nwelcomed=" << welcomed_ << '\n';
     for (const auto& h : helpers_)
         out << "module=" << (h->view.canvas ? static_cast<int>(h->view.canvas->width()) : h->wide) << ' '
             << (h->view.canvas ? static_cast<int>(h->view.canvas->height()) : h->tall) << ' ' << h->info.id << '\n';

@@ -62,6 +62,10 @@ public:
     // to the music in the meantime hushes them.
     void speak(std::vector<float> words);
 
+    // A real needle has weight, so it trails the music. This moves it just as it would, but starts it early enough to land on
+    // the beat: the sound it needs is already waiting in the buffer.
+    void setOnBeat(bool on);
+
     Now now();
     int rate() const { return rate_; }
     uint64_t gaps();                             // times the buffer ran dry while playing; should stay 0
@@ -112,6 +116,7 @@ private:
     float volume_ = 1, gain_ = 0;
     std::array<float, 2> last_{}, peak_{}, needle_{}, speed_{}, power_{}, level_{}, clip_{};
     std::array<int, 2> flat_{};                  // samples in a row at the very top
+    uint64_t early_ = 0;                         // frames the needles are ahead of what's heard
     float zero_ = 0.5f * 0.63662f;               // a tone at -6 dB, averaged
     std::vector<float> tail_;                    // the last moment of what was playing before a jump, fading out
     size_t tailAt_ = 0;

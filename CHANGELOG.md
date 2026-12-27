@@ -2,6 +2,12 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## 0.14.2
+
+**New**
+
+- **Needles on the beat.** VU needles trail the music, because real ones have weight. If you'd rather see them land on the beat, right-click anywhere but a song in the Needles or Reel to reel skin. They swing just the same, only sooner.
+
 ## 0.14.1
 
 **New**

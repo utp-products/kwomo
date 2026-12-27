@@ -27,7 +27,7 @@ body:
     attributes:
       label: kWomo version
       description: Type `kwomo --version` in a terminal to see it. On Windows, it's in Settings, under Installed apps. If you use the zip, it's in the name of the folder.
-      placeholder: 0.14.1
+      placeholder: 0.14.2
     validations:
       required: true
   - type: dropdown

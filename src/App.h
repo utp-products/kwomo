@@ -212,6 +212,7 @@ private:
     unsigned resume_ = 0;                        // where to carry on from after those
     std::vector<unsigned> order_;                // ids, in the order they'll play while shuffling
     std::mt19937 dice_{std::random_device{}()};
+    bool onBeat_ = false;                        // needles that land on the beat, not trailing it as real ones do
     float uncle_ = 1;                            // how often Uncle Tallest speaks up: 0 is never, 1 is as often as he does by himself
     int welcomed_ = 0;                           // the last edition of the welcome he has said here
     bool stirred_ = false;                       // he has woken at a skip, since kWomo was opened

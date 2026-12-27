@@ -148,6 +148,11 @@ void Engine::setZero(float db) {
     zero_ = std::pow(10.0f, std::clamp(db, -30.0f, 0.0f) / 20) * 0.63662f;     // a sine averages 2/pi of its peak
 }
 
+void Engine::setOnBeat(bool on) {
+    std::lock_guard<std::mutex> l(m_);
+    early_ = on ? static_cast<uint64_t>(rate_) * 12 / 100 : 0;                    // how far behind the spring below runs: 2 * kDamping / kSpring
+}
+
 uint64_t Engine::gaps() { std::lock_guard<std::mutex> l(m_); return gaps_; }
 
 Now Engine::now() {
@@ -183,10 +188,10 @@ void Engine::pull(float* out, int frames) {
         const float dt = 1.0f / static_cast<float>(rate_);
         const float quick = 1 - std::exp(-dt / 0.03f);                           // the bars average over about 30 ms
         std::array<float, 2> loud{};
-        const auto swing = [&](int c, float in) {
+        const auto swing = [&](int c, float in, float pull) {                    // pull: what moves the needle
             power_[c] += quick * (in * in - power_[c]);
             loud[c] = std::max(loud[c], power_[c]);
-            speed_[c] += dt * kSpring * (kSpring * (std::fabs(in) / zero_ - needle_[c]) - 2 * kDamping * speed_[c]);
+            speed_[c] += dt * kSpring * (kSpring * (std::fabs(pull) / zero_ - needle_[c]) - 2 * kDamping * speed_[c]);
             needle_[c] += dt * speed_[c];
             if (needle_[c] < 0 || needle_[c] > 1.5f) { needle_[c] = std::clamp(needle_[c], 0.0f, 1.5f); speed_[c] = 0; }    // against the pin
         };
@@ -199,7 +204,7 @@ void Engine::pull(float* out, int frames) {
                 for (int c = 0; c < 2; ++c) {
                     out[c] = last_[c] = in * voiceGain_;
                     top[c] = std::max(top[c], std::fabs(in));
-                    swing(c, in);
+                    swing(c, in, voiceAt_ + early_ < voice_.size() ? voice_[voiceAt_ + early_] : 0);
                 }
                 if (++voiceAt_ == voice_.size() || (hush_ && voiceGain_ <= 0)) voice_.clear();
                 continue;
@@ -207,19 +212,21 @@ void Engine::pull(float* out, int frames) {
             const bool sounding = active_ && held() > 0 && (playing_ || gain_ > 0);
             if (!sounding) {
                 // Let the last sample die away instead of dropping to zero, which would click.
-                for (int c = 0; c < 2; ++c) { out[c] = last_[c] *= 0.98f; swing(c, 0); }
+                for (int c = 0; c < 2; ++c) { out[c] = last_[c] *= 0.98f; swing(c, 0, 0); }
                 if (active_ && playing_ && !ended_ && primed_) { ++gaps_; primed_ = false; }
                 continue;
             }
             primed_ = true;
             gain_ += std::clamp(target - gain_, -step, step);
             const float* in = &ring_[(played_ % room_) * 2];
+            // If it hasn't been read yet, what's playing now will do. If there's no more to come, nothing.
+            const float* next = early_ < held() ? &ring_[((played_ + early_) % room_) * 2] : ended_ ? nullptr : in;
             for (int c = 0; c < 2; ++c) {
                 out[c] = last_[c] = in[c] * gain_;
                 top[c] = std::max(top[c], std::fabs(in[c]));
                 flat_[c] = std::fabs(in[c]) >= 0.999f ? flat_[c] + 1 : 0;
                 if (flat_[c] == 3) clip_[c] = 1;                                // one or two can be honest music
-                swing(c, playing_ ? in[c] : 0);
+                swing(c, playing_ ? in[c] : 0, playing_ && next ? next[c] : 0);
             }
             ++played_;
             while (marks_.size() > 1 && marks_[1].at <= played_) marks_.pop_front();

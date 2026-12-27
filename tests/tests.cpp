@@ -345,6 +345,30 @@ int main(int argc, char** argv) {
         check(e.now().needle[0] > 1.49f, "and a skin can say how loud 0 VU is");
         std::printf("needle: %.4f, %ld ms, %.4f\n", static_cast<double>(settled), static_cast<long>(there), static_cast<double>(top / settled));
     }
+    {   // needles on the beat move just as they would, 120 ms sooner, and the sound is the same
+        const auto run = [&](bool beat) {
+            const std::string p = tone(dir / "hit.wav", 48000, 2, 96000, 0, 16000);
+            std::fstream f(p, std::ios::binary | std::ios::in | std::ios::out);  // quiet for the first second
+            f.seekp(44);
+            f << std::string(48000 * 4, '\0') << std::flush;
+            Engine e(48000);
+            e.setOnBeat(beat);
+            e.setQueue({{1, p}});
+            e.play(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            std::vector<float> b(96), needle, sound;
+            for (int ms = 0; ms < 2100; ++ms) { e.pull(b.data(), 48); needle.push_back(e.now().needle[0]); sound.insert(sound.end(), b.begin(), b.end()); }
+            return std::make_pair(needle, sound);
+        };
+        const auto real = run(false), beat = run(true);
+        const auto half = [](const std::vector<float>& n) { return std::find_if(n.begin(), n.end(), [](float x) { return x > 0.5f; }) - n.begin(); };
+        const long sooner = static_cast<long>(half(real.first) - half(beat.first));
+        check(sooner > 117 && sooner < 123, "needles on the beat: " + std::to_string(sooner) + " ms sooner");
+        float apart = 0;
+        for (size_t i = 0; i < 1800; ++i) apart = std::max(apart, std::fabs(beat.first[i] - real.first[i + 120]));
+        check(apart < 0.01f, "with the same swing: " + std::to_string(apart));
+        check(real.second == beat.second, "and the same sound");
+    }
     {   // the bars go by how loud it sounds, and only a recording that's cut off flat counts as clipped
         const auto shown = [&](const char* name, double loud, double most) {        // a tone this loud, cut off there
             const std::string p = tone(dir / name, 48000, 2, 48000, 0, 32767 * std::min(1.0, loud));

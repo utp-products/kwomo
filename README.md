@@ -13,7 +13,7 @@ there's room.
 kWomo runs on its own, on any Linux desktop and on Windows. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.14.1).** It has its first three modules. [See what's coming](ROADMAP.md).
+**This is an early build (0.14.2).** It has its first three modules. [See what's coming](ROADMAP.md).
 
 ## Install
 
@@ -23,7 +23,7 @@ On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releas
 
 ```bash
 sudo apt update
-sudo apt install ./kwomo_0.14.1_debian13_amd64.deb
+sudo apt install ./kwomo_0.14.2_debian13_amd64.deb
 ```
 
 It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your menu. To remove it: `sudo apt remove kwomo`.
@@ -108,6 +108,9 @@ kWomo comes with twelve, seven of them with 70s and 80s audio gear in the displa
 your own. More, from us and from others, go on our [list of skins and modules](SKINS-AND-MODULES.md).
 
 Right-click anywhere but a song to choose; each one is tried on as you move over it. **T** steps through them.
+
+Real VU needles have weight, so they trail the music a little, and so do ours. In the Needles and Reel to reel skins, the same menu can make them
+land on the beat instead.
 
 ## Use
 
