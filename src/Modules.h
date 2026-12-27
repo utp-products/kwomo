@@ -17,4 +17,6 @@ struct Module {
 // Loaded the first time anyone asks, and never unloaded. Safe from any thread.
 const std::vector<Module>& modules();
 
+std::vector<std::string> modulePlaces();          // the folders to look in, yours first
+
 } // namespace kwomo

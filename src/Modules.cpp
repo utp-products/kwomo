@@ -40,18 +40,6 @@ Module load(const fs::path& p) {
 }
 
 std::vector<Module> loadAll() {
-    std::vector<fs::path> places;
-    if (const char* only = SDL_getenv("KWOMO_MODULES")) places.push_back(fs::u8path(only));   // for trying one out
-    else {
-        if (char* pref = SDL_GetPrefPath(nullptr, "kwomo")) { places.push_back(fs::u8path(pref) / "modules"); SDL_free(pref); }
-        if (const char* base = SDL_GetBasePath()) {
-            places.push_back(fs::u8path(base) / "modules");
-            places.push_back(fs::u8path(base) / ".." / "lib" / "kwomo" / "modules");
-        }
-#ifdef KWOMO_MODULE_DIR
-        places.push_back(fs::u8path(KWOMO_MODULE_DIR));
-#endif
-    }
 #if defined(_WIN32)
     const char* ending = ".dll";
 #else
@@ -59,10 +47,10 @@ std::vector<Module> loadAll() {
 #endif
     std::vector<Module> all;
     std::set<std::string> have;                  // the same one in two places: the first wins
-    for (const fs::path& place : places) {
+    for (const std::string& place : modulePlaces()) {
         std::error_code ec;
         std::vector<fs::path> found;
-        for (fs::directory_iterator it(place, ec), end; !ec && it != end; it.increment(ec))
+        for (fs::directory_iterator it(fs::u8path(place), ec), end; !ec && it != end; it.increment(ec))
             if (it->path().extension() == ending) found.push_back(it->path());
         std::sort(found.begin(), found.end());
         for (const fs::path& p : found) {
@@ -76,6 +64,24 @@ std::vector<Module> loadAll() {
 }
 
 } // namespace
+
+std::vector<std::string> modulePlaces() {
+    std::vector<fs::path> places;
+    if (const char* only = SDL_getenv("KWOMO_MODULES")) places.push_back(fs::u8path(only));   // for trying one out
+    else {
+        if (char* pref = SDL_GetPrefPath(nullptr, "kwomo")) { places.push_back(fs::u8path(pref) / "modules"); SDL_free(pref); }
+        if (const char* base = SDL_GetBasePath()) {
+            places.push_back(fs::u8path(base) / "modules");
+            places.push_back(fs::u8path(base) / ".." / "lib" / "kwomo" / "modules");
+        }
+#ifdef KWOMO_MODULE_DIR
+        places.push_back(fs::u8path(KWOMO_MODULE_DIR));
+#endif
+    }
+    std::vector<std::string> out;
+    for (const fs::path& p : places) out.push_back(p.u8string());
+    return out;
+}
 
 const std::vector<Module>& modules() {
     static const std::vector<Module> all = loadAll();

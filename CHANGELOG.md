@@ -2,7 +2,15 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
-## Next
+## 0.11.0
+
+**New**
+
+- **Modules can be written in any language.** kWomo tells a module what's playing and does what it asks, a line of JSON at a time. If one crashes, the music carries on. [How to make one](https://github.com/utp-products/kwomo/tree/main/modules).
+- **Lyrics**, the first of them. It shows the words from a `.lrc` or `.txt` file beside the song, or from inside an MP3 or FLAC. If they have times, it follows along, and clicking a line takes you to it. It needs Python, and never goes online.
+- Press **M** to turn modules on and off. They're all off to begin with.
+
+**Changed**
 
 - "Make your own..." from one of the plain skins now gives you a file that mentions gear, so you can see it's there to use.
 

@@ -4,6 +4,7 @@
 #include "Canvas.h"
 #include "Engine.h"
 #include "Playlist.h"
+#include "Programs.h"
 #include "Skin.h"
 
 #include <atomic>
@@ -50,6 +51,21 @@ private:
         int lit = -1;
         int first = 0, shown = 0;                // a long one scrolls
     };
+    struct Helper {                              // a module that's a program, running, and the window it has if it wants one
+        struct Line { double at; std::string text; };           // at: less than 0 if it has no time
+        struct Row { int line; std::string text; };             // a line, or part of one too long for the window
+        ProgramInfo info;
+        Program program;
+        View view;
+        std::string title;
+        std::vector<Line> lines;
+        std::vector<Row> rows;                   // for this width
+        float width = 0, scroll = 0;
+        int lit = -1, wide = 380, tall = 460;
+        bool timed = false, gliding = false;
+        Uint64 yours = 0;                        // until then, it stays where you scrolled to
+        Uint64 drawn = 0;
+    };
     struct Past { std::vector<unsigned> ids; std::string name; unsigned on = 0; };     // a list as it was
 
     enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List, Find, Words, Repeats, Shuffle, Loop, Open, Clear, Scroll, Tune, Number = 100 };    // Number and up: the tracks on a CD player
@@ -89,6 +105,18 @@ private:
     void playAt(int i);                          // someone chose this one
     void sound(int i);
     void playFirst();
+    void openModules(View& v, float x, float y);
+    void turnOn(const std::string& id, int wide = 0, int tall = 0);
+    void turnOff(const std::string& id, const std::string& why = "");
+    void shut(Helper& h);
+    void helpersHear();                          // tells them what has changed
+    bool helpersSpeak();                         // does what they ask. True if one of their windows has to be drawn again
+    void obey(Helper& h, const std::string& line);
+    void show(Helper& h, const struct Json& j);
+    void tell(const std::string& line);
+    std::string trackLine() const;
+    int litLine(const Helper& h) const;
+    void drawHelper(Helper& h);
     void queueUp();
     void setShuffle(bool on);
     void nextLoop();
@@ -149,6 +177,13 @@ private:
     Playlist list_;
     View main_, popped_;
     Now now_;
+    std::vector<std::unique_ptr<Helper>> helpers_;
+    struct Wanted { int wide = 0, tall = 0; std::string id; };
+    std::vector<Wanted> wanted_;                 // those that were on last time
+    Uint64 lively_ = 0;                          // until then, one of them may well have something to say
+    long told_ = -1;                             // the second they were last told
+    std::string toldTrack_;
+    Now::State toldState_ = Now::Stopped;
     int current_ = -1, selected_ = 0;
     int repeats_ = 0;
     bool shuffle_ = false;

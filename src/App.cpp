@@ -1,6 +1,7 @@
 #include "App.h"
 
 #include "Find.h"
+#include "Json.h"
 #include "Modules.h"
 #include "Tags.h"
 
@@ -96,6 +97,7 @@ App::~App() {
     if (measurer_.joinable()) measurer_.join();
     if (shower_.joinable()) shower_.join();
     if (engine_) saveSettings();
+    helpers_.clear();
     SDL_DestroyAudioStream(sound_);              // stops the sound card before the engine goes
     engine_.reset();
     popped_.canvas.reset();
@@ -119,7 +121,7 @@ static bool startAudio() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.10.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.11.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
@@ -193,6 +195,8 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
     if (!deaf.empty()) say("No sound: " + deaf);
     draw();
     SDL_ShowWindow(main_.canvas->window());
+    for (const auto& w : wanted_) turnOn(w.id, w.wide, w.tall);
+    wanted_.clear();
     return true;
 }
 
@@ -211,6 +215,9 @@ void App::run() {
         else if (!silent_) wait = 200;
         if (noteUntil_) wait = std::min<int>(wait < 0 ? 5000 : wait, static_cast<int>(noteUntil_ > t ? noteUntil_ - t + 1 : 1));
         if (fitAt) wait = std::min<int>(wait < 0 ? 200 : wait, 100);
+
+        if (!helpers_.empty()) wait = std::min<int>(wait < 0 ? 250 : wait, t < lively_ ? 40 : 250);
+        for (const auto& h : helpers_) if (h->gliding) wait = std::min(wait, 16);
 
         SDL_Event e;
         if (SDL_WaitEventTimeout(&e, wait)) {
@@ -242,15 +249,19 @@ void App::run() {
             if (!quietSince_) quietSince_ = after;
             else if (after - quietSince_ > 400 && (!falling || after - quietSince_ > 3000)) { SDL_PauseAudioStreamDevice(sound_); silent_ = true; }
         }
-        if (dirty_ || (seen && (now_.state == Now::Playing || falling))) draw();
+        helpersHear();
+        const bool turned = helpersSpeak();
+        if (dirty_ || turned || (seen && (now_.state == Now::Playing || falling))) draw();
     }
 }
 
 // ---------------------------------------------------------------- drawing
 
 void App::draw() {
+    const bool all = dirty_;
     dirty_ = false;
     drawMain();
+    for (const auto& h : helpers_) if (h->view.canvas && (all || h->gliding || h->lit != litLine(*h))) drawHelper(*h);
     if (popped_.canvas) {
         Canvas& c = *popped_.canvas;
         popped_.hot.clear();
@@ -868,6 +879,7 @@ void App::slider(View& v, Name n, Box b, float at, std::function<void(float)> sl
 App::View* App::viewOf(SDL_WindowID id) {
     if (main_.canvas && id == main_.canvas->id()) return &main_;
     if (popped_.canvas && id == popped_.canvas->id()) return &popped_;
+    for (const auto& h : helpers_) if (h->view.canvas && id == h->view.canvas->id()) return &h->view;
     return nullptr;
 }
 
@@ -939,7 +951,8 @@ void App::handle(const SDL_Event& e) {
     case SDL_EVENT_QUIT: quit_ = true; break;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         if (popped_.canvas && e.window.windowID == popped_.canvas->id()) popOut(false);
-        else quit_ = true;
+        else if (e.window.windowID == main_.canvas->id()) quit_ = true;
+        else for (const auto& h : helpers_) if (h->view.canvas && e.window.windowID == h->view.canvas->id()) { turnOff(std::string(h->info.id)); break; }
         break;
     case SDL_EVENT_TEXT_INPUT: if (typing_) type(e.text.text); break;
     case SDL_EVENT_KEY_UP: mods_ = e.key.mod; break;
@@ -956,6 +969,12 @@ void App::handle(const SDL_Event& e) {
             menu_.first = std::clamp(menu_.first - static_cast<int>(e.wheel.y), 0, static_cast<int>(menu_.items.size()) - menu_.shown);
             dirty_ = true;
         } else if (View* v = viewOf(e.wheel.windowID)) {
+            for (const auto& h : helpers_) if (&h->view == v) {
+                h->scroll -= e.wheel.y * 72;
+                h->yours = SDL_GetTicks() + 6000;
+                dirty_ = true;
+                return;
+            }
             if (v->list.h > 0 && v->list.has(v->mx, v->my)) scroll_ -= e.wheel.y * kRow * 3;
             else setVolume(volume_ + e.wheel.y * 0.04f);
             dirty_ = true;
@@ -1167,6 +1186,7 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
     case SDLK_R: if (!ctrl) nextLoop(); return;
     case SDLK_N: if (ctrl) clearList(); return;
     case SDLK_T: if (!ctrl) nextSkin(shift ? -1 : 1); return;
+    case SDLK_M: if (!ctrl) openModules(v, kPad, kPad); return;
     case SDLK_Q: if (ctrl) quit_ = true; return;
     case SDLK_F: if (ctrl) openFind(); else if (!popped_.canvas) fold(!folded_); return;
     case SDLK_J: if (!ctrl) openFind(); return;      // Winamp's "jump to file"
@@ -1365,6 +1385,7 @@ void App::openSkins(View& v, float x, float y) {
     closeMenu();
     menu_ = {};
     skins_ = findSkins(home() + "skins");
+    menu_.items.push_back({"Modules...", [this, &v, x, y] { openModules(v, x, y); }, {}});
     for (const Skin& k : skins_) {
         if (k.name == skin_) menu_.lit = static_cast<int>(menu_.items.size());
         menu_.items.push_back({k.name, [this, n = k.name] { wear(n); }, [this, l = k.look] { look_ = l; }});
@@ -1427,6 +1448,234 @@ void App::nextSkin(int by) {
 }
 
 // A copy of the one you're wearing, in a file of its own, shown to you so you can edit it.
+void App::openModules(View& v, float x, float y) {
+    closeMenu();
+    menu_ = {};
+    for (const ProgramInfo& p : findPrograms()) {
+        const bool on = std::any_of(helpers_.begin(), helpers_.end(), [&](const auto& h) { return h->info.id == p.id; });
+        menu_.items.push_back({(on ? "Turn off " : "Turn on ") + p.name, [this, on, id = p.id] { on ? turnOff(id) : turnOn(id); }, {}});
+    }
+    menu_.items.push_back({"Make your own...", [this] {
+        if (!SDL_OpenURL("https://github.com/utp-products/kwomo/tree/main/modules")) say("Can't open the page: " + std::string(SDL_GetError()));
+    }, {}});
+    menu_.lit = 0;
+    placeMenu(v, x, y);
+}
+
+void App::turnOn(const std::string& id, int wide, int tall) {
+    for (const ProgramInfo& p : findPrograms()) {
+        if (p.id != id) continue;
+        auto h = std::make_unique<Helper>();
+        h->info = p;
+        if (wide > 0 && tall > 0) { h->wide = std::clamp(wide, kLeast, 4000); h->tall = std::clamp(tall, 120, 4000); }
+        std::string why;
+        if (!h->program.start(p, why)) { say("Can't start " + p.name + ": " + why); return; }
+        const char* version = SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_VERSION_STRING);
+        h->program.send("{\"event\":\"hello\",\"kwomo\":" + quoted(version ? version : "") + ",\"api\":1}");
+        helpers_.push_back(std::move(h));
+        toldTrack_.clear();                      // says it all again, which does the others no harm
+        lively_ = SDL_GetTicks() + 5000;
+        return;
+    }
+    say("The module " + id + " isn't there any more");
+}
+
+// Closes its window, minding what else was looking at it.
+void App::shut(Helper& h) {
+    if (!h.view.canvas) return;
+    if (menu_.on == &h.view) closeMenu();
+    if (heldIn_ == &h.view) { held_ = None; heldIn_ = nullptr; }
+    h.wide = static_cast<int>(h.view.canvas->width());
+    h.tall = static_cast<int>(h.view.canvas->height());
+    h.view = {};
+}
+
+void App::turnOff(const std::string& id, const std::string& why) {
+    const auto h = std::find_if(helpers_.begin(), helpers_.end(), [&](const auto& k) { return k->info.id == id; });
+    if (h == helpers_.end()) return;
+    say((*h)->info.name + (why.empty() ? " is off" : " is off: " + why));
+    shut(**h);
+    helpers_.erase(h);
+}
+
+void App::tell(const std::string& line) {
+    for (const auto& h : helpers_) h->program.send(line);
+    lively_ = std::max(lively_, SDL_GetTicks() + 2000);
+}
+
+std::string App::trackLine() const {
+    if (current_ < 0) return "{\"event\":\"track\"}";
+    const Track& t = list_.at(current_);
+    char b[48];
+    std::snprintf(b, sizeof b, "%.3f}", std::max(0.0, now_.length > 0 ? now_.length : t.seconds));
+    return "{\"event\":\"track\",\"path\":" + quoted(t.path) + ",\"title\":" + quoted(t.title) + ",\"artist\":" + quoted(t.artist)
+        + ",\"album\":" + quoted(t.album) + ",\"seconds\":" + b;
+}
+
+void App::helpersHear() {
+    if (helpers_.empty()) return;
+    const bool fresh = toldTrack_.empty();
+    char at[32];
+    std::snprintf(at, sizeof at, "%.3f}", now_.seconds);
+    if (now_.id && current_ < 0 && !fresh) {}    // taken off the list while it plays: nothing new to say about it
+    else if (const std::string track = trackLine(); track != toldTrack_) {
+        if (current_ >= 0) tell(track);
+        toldTrack_ = track;
+    }
+    if (fresh || now_.state != toldState_) {
+        toldState_ = now_.state;
+        tell(now_.state == Now::Stopped ? "{\"event\":\"stopped\"}" : std::string("{\"event\":\"") + (now_.state == Now::Playing ? "playing" : "paused") + "\",\"at\":" + at);
+        told_ = static_cast<long>(now_.seconds);
+    }
+    if (const long s = static_cast<long>(now_.seconds); now_.id && s != told_) {
+        told_ = s;
+        for (const auto& h : helpers_) h->program.send(std::string("{\"event\":\"time\",\"at\":") + at);
+    }
+}
+
+bool App::helpersSpeak() {
+    bool turned = false;
+    for (size_t i = 0; i < helpers_.size();) {
+        Helper& h = *helpers_[i];
+        if (!h.program.listen([&](const std::string& line) { obey(h, line); })) { turnOff(std::string(h.info.id), std::string(h.program.why())); continue; }
+        if (h.view.canvas) turned |= h.gliding || h.lit != litLine(h);
+        ++i;
+    }
+    return turned;
+}
+
+void App::obey(Helper& h, const std::string& line) {
+    lively_ = std::max(lively_, SDL_GetTicks() + 2000);
+    Json j;
+    if (!readJson(line, j) || j.kind != Json::Object) { SDL_Log("%s: %s", h.info.name.c_str(), line.c_str()); return; }      // most likely someone finding a bug
+    const std::string what = j.textOf("do");
+    const auto number = [&](const char* k, double& v) { const Json* n = j.get(k); if (!n || n->kind != Json::Number) return false; v = n->number; return true; };
+    double v = 0;
+    if (what == "show") show(h, j);
+    else if (what == "hide") shut(h);
+    else if (what == "say") say(h.info.name + ": " + j.textOf("text"));
+    else if (what == "play") { if (now_.state != Now::Playing && !list_.empty()) playPause(); }
+    else if (what == "pause") { if (now_.state == Now::Playing) playPause(); }
+    else if (what == "next") step(1);
+    else if (what == "previous") step(-1);
+    else if (what == "seek" && number("at", v)) { if (now_.id) engine_->seek(std::clamp(v, 0.0, std::max(0.0, now_.length))); }
+    else if (what == "volume" && number("to", v)) setVolume(static_cast<float>(std::clamp(v, 0.0, 1.0)));
+    if (what == "play" || what == "pause" || what == "next" || what == "previous") now_ = engine_->now();
+}
+
+void App::show(Helper& h, const Json& j) {
+    h.title = j.textOf("title");
+    h.lines.clear();
+    h.timed = false;
+    if (const Json* lines = j.get("lines")) for (const Json& l : lines->list) {
+        const Json* at = l.get("at");
+        const bool timed = at && at->kind == Json::Number;
+        std::string text = l.kind == Json::Text ? l.text : l.textOf("text");
+        for (char& c : text) if (static_cast<unsigned char>(c) < 32) c = ' ';
+        h.lines.push_back({timed ? std::max(0.0, at->number) : -1, std::move(text)});
+        h.timed |= timed;
+        if (h.lines.size() >= 20000) break;
+    }
+    h.width = 0;
+    h.scroll = 0;
+    h.lit = -1;
+    h.yours = 0;
+    h.gliding = false;
+    if (!h.view.canvas) {
+        auto c = std::make_unique<Canvas>((h.info.name + " - kWomo").c_str(), h.wide, h.tall);
+        if (!c->ok()) { say("Can't open another window"); return; }
+        SDL_SetWindowMinimumSize(c->window(), c->toWindow(kLeast), c->toWindow(120));
+        h.view.canvas = std::move(c);
+        SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");      // the player keeps the keyboard
+        SDL_ShowWindow(h.view.canvas->window());
+        SDL_ResetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN);
+    }
+    dirty_ = true;
+}
+
+// The one being sung, or -1.
+int App::litLine(const Helper& h) const {
+    int lit = -1;
+    double best = -1;
+    const double t = heard() + 0.05;
+    if (h.timed && now_.id) for (size_t i = 0; i < h.lines.size(); ++i)
+        if (h.lines[i].at >= 0 && h.lines[i].at <= t && h.lines[i].at >= best) { best = h.lines[i].at; lit = static_cast<int>(i); }
+    return lit;
+}
+
+void App::drawHelper(Helper& h) {
+    constexpr float kSize = 17, kLine = 25, kSide = 18;
+    Canvas& c = *h.view.canvas;
+    View& v = h.view;
+    v.hot.clear();
+    c.begin(look_.back);
+    const Box b{kPad, kPad, c.width() - 2 * kPad, c.height() - 2 * kPad};
+    c.fill(b, look_.glass);
+    c.frame(b, look_.line);
+    const float room = b.w - 2 * kSide;
+    if (h.width != room) {                       // fold the long ones
+        h.width = room;
+        h.rows.clear();
+        for (size_t i = 0; i < h.lines.size(); ++i) {
+            std::istringstream words(h.lines[i].text);
+            std::string row;
+            for (std::string w; words >> w;) {
+                const std::string more = row.empty() ? w : row + ' ' + w;
+                if (!row.empty() && c.textWidth(more, kSize) > room) { h.rows.push_back({static_cast<int>(i), row}); row = w; }
+                else row = more;
+            }
+            h.rows.push_back({static_cast<int>(i), row});
+        }
+    }
+    const auto mixed = [&](float much) {
+        const auto one = [&](Uint8 x, Uint8 y) { return static_cast<Uint8>(static_cast<float>(x) * much + static_cast<float>(y) * (1 - much)); };
+        return SDL_Color{one(look_.lit.r, look_.glass.r), one(look_.lit.g, look_.glass.g), one(look_.lit.b, look_.glass.b), 255};
+    };
+    float top = b.y + 10;
+    if (!h.title.empty()) {
+        c.text(h.title, {b.x + kSide, top, room, 22}, 14, look_.warm);
+        top += 30;
+    }
+    const Box page{b.x + 1, top, b.w - 2, std::max(0.0f, b.y + b.h - top - 6)};
+    const float tall = static_cast<float>(h.rows.size()) * kLine, last = std::max(0.0f, tall - page.h);
+    const Uint64 t = SDL_GetTicks();
+    const int before = h.lit;
+    h.lit = litLine(h);
+    h.gliding = false;
+    if (h.timed && t >= h.yours) {               // keep the one being sung near the middle
+        const auto r = std::find_if(h.rows.begin(), h.rows.end(), [&](const Helper::Row& k) { return k.line == h.lit; });
+        const float to = r == h.rows.end() ? 0 : std::clamp((static_cast<float>(r - h.rows.begin()) + 0.5f) * kLine - page.h * 0.42f, 0.0f, last);
+        const float dt = static_cast<float>(std::min<Uint64>(t - h.drawn, 50));
+        if (before < 0 || std::abs(to - h.scroll) < 0.5f) h.scroll = to;
+        else { h.scroll += (to - h.scroll) * std::min(1.0f, dt / 110); h.gliding = true; }
+    }
+    h.drawn = t;
+    h.scroll = std::clamp(h.scroll, 0.0f, last);
+    c.clip(page);
+    for (int i = std::max(0, static_cast<int>(h.scroll / kLine)); i < static_cast<int>(h.rows.size()); ++i) {
+        const Box r{b.x + kSide, page.y + static_cast<float>(i) * kLine - h.scroll, room, kLine};
+        if (r.y >= page.y + page.h) break;
+        const Helper::Row& k = h.rows[static_cast<size_t>(i)];
+        const double at = h.lines[static_cast<size_t>(k.line)].at;
+        const bool lit = k.line == h.lit;
+        if (lit && !k.text.empty()) c.fill({b.x + 7, r.y + 4, 3, kLine - 8}, look_.warm);        // so it isn't only a matter of color
+        const Box touch{b.x, std::max(r.y, page.y), b.w, std::min(r.y + kLine, page.y + page.h) - std::max(r.y, page.y)};
+        const bool over = at >= 0 && touch.has(v.mx, v.my);
+        c.text(k.text, r, kSize, !h.timed || lit || over ? look_.lit : mixed(0.72f));
+        if (at >= 0) v.hot.push_back({Hot::Button, touch, Number + k.line, [this, &h, at] {
+            if (now_.id) engine_->seek(std::min(at, std::max(0.0, now_.length)));
+            h.yours = 0;
+        }, {}, -1});
+    }
+    c.unclip();
+    if (last > 0) {
+        const float s = std::max(24.0f, page.h * page.h / tall);
+        c.fill({b.x + b.w - 5, page.y + (page.h - s) * h.scroll / last, 3, s}, mixed(0.5f));
+    }
+    if (menu_.on == &v) drawMenu(c);
+    c.end();
+}
+
 void App::makeSkin() {
     const auto k = std::find_if(skins_.begin(), skins_.end(), [&](const Skin& s) { return s.name == skin_; });
     if (k == skins_.end() || home().empty()) return;
@@ -1865,6 +2114,11 @@ void App::loadSettings() {
         if (k == "left") { left_ = static_cast<int>(v); placed_ = true; }
         if (k == "top") top_ = static_cast<int>(v);
         if (k == "track") selected_ = static_cast<int>(v);
+        if (k == "module") {                     // its window's size, then its name
+            std::istringstream m(line.substr(eq + 1));
+            Wanted w;
+            if (m >> w.wide >> w.tall && std::getline(m >> std::ws, w.id)) wanted_.push_back(w);
+        }
         if (k == "skin") skin_ = line.substr(eq + 1);
         if (k == "shuffle") shuffle_ = v != 0;
         if (k == "repeat") loop_ = v == 1 ? Engine::All : v == 2 ? Engine::One : Engine::Once;
@@ -1880,6 +2134,9 @@ void App::saveSettings() {
         << "\nheight=" << (alone || !main_.canvas ? tall_ : static_cast<int>(main_.canvas->height())) << "\nfolded=" << (folded_ ? 1 : 0)
         << "\ntrack=" << (!remember_ ? lastTrack_ : current_ >= 0 ? current_ : selected_)
         << "\nshuffle=" << (shuffle_ ? 1 : 0) << "\nrepeat=" << static_cast<int>(loop_) << "\nskin=" << skin_ << '\n';
+    for (const auto& h : helpers_)
+        out << "module=" << (h->view.canvas ? static_cast<int>(h->view.canvas->width()) : h->wide) << ' '
+            << (h->view.canvas ? static_cast<int>(h->view.canvas->height()) : h->tall) << ' ' << h->info.id << '\n';
     int x = 0, y = 0;                            // Wayland keeps windows' places to itself
     const char* driver = SDL_GetCurrentVideoDriver();
     if (main_.canvas && driver && std::string(driver) != "wayland" && SDL_GetWindowPosition(main_.canvas->window(), &x, &y)

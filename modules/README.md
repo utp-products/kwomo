@@ -1,0 +1,76 @@
+# Modules
+
+kWomo plays music by itself. A module adds something, and only if you want it. There are two kinds:
+
+- **Sound modules** load into kWomo, because they handle the sound itself. FFmpeg is one. They're written against
+  [`kwomo_module.h`](../include/kwomo_module.h).
+- **Everything else is a program of its own**, in any language. If it crashes, the music carries on. The rest of this page is about these.
+
+Press **M**, or right-click anywhere but a song and choose **Modules...**, to turn one on or off. None is on until you say so, and
+kWomo remembers which you chose. Closing a module's window turns it off.
+
+A module can do anything a program you run can do, so only add ones you trust.
+
+## Lyrics
+
+Shows the words to what's playing. If they have times, it follows along, and clicking a line takes you to it.
+
+It looks for a `.lrc` or `.txt` file with the same name as the song, beside it, then for words inside an MP3 or FLAC. It only looks on
+your own computer. It needs Python 3.8 or later.
+
+## Make your own
+
+A module is a folder with a `module.txt` in it:
+
+```
+name = Hello
+about = Says what's playing
+run = python3 hello.py
+```
+
+Put the folder in `~/.local/share/kwomo/modules`. If `run` starts with a file in the folder, that's what runs. There's no shell, so quotes
+and `$` mean nothing special. The program starts in its own folder.
+
+This is all of `hello.py`:
+
+```python
+import json, sys
+
+for line in sys.stdin:
+    event = json.loads(line)
+    if event["event"] == "track" and "title" in event:
+        print(json.dumps({"do": "show", "lines": [event["title"], "by " + event["artist"]]}), flush=True)
+```
+
+kWomo writes to the program's input and reads its output, one line of JSON at a time. Send each line as soon as it's ready (that's
+what `flush=True` does). When the input ends, finish up: kWomo gives you a little under half a second.
+
+### What kWomo tells you
+
+| Event | When | With it |
+|---|---|---|
+| `hello` | First, once | `kwomo`, its version. `api`, which is 1 |
+| `track` | Another track is on, or more is known about this one | `path`, `title`, `artist`, `album`, `seconds` (0 if it isn't known yet) |
+| `playing`, `paused` | It starts or pauses | `at`, in seconds |
+| `stopped` | Nothing is on | |
+| `time` | Each second while it plays, and after a jump | `at`, in seconds |
+
+Any of these but `hello` can come twice, so don't count them. Pass over events you don't know: there will be more.
+
+### What you can ask for
+
+| Ask | Does |
+|---|---|
+| `{"do": "show", "title": "...", "lines": [...]}` | Shows lines in a window of the module's own, in the colors of the skin. The title is optional |
+| `{"do": "hide"}` | Closes that window |
+| `{"do": "say", "text": "..."}` | Shows a short message in kWomo's window |
+| `{"do": "play"}`, `pause`, `next`, `previous` | What the buttons do |
+| `{"do": "seek", "at": 61.5}` | Goes to that second |
+| `{"do": "volume", "to": 0.5}` | 0 to 1 |
+
+A line can be plain text, or `{"at": 12.5, "text": "..."}`. Lines with times light up when the song gets there, scroll by themselves, and can be
+clicked. You don't have to keep time yourself.
+
+Anything else you print goes to the terminal kWomo was started from, and so do errors. `kwomo --modules` lists what it found.
+
+A file name that isn't UTF-8 has its odd bytes written as `\udc80` to `\udcff`. In Python, `os.fsencode(path)` gives you the real name.

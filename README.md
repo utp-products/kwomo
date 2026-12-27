@@ -13,7 +13,7 @@ there's room.
 kWomo runs on its own, on any Linux desktop. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.10.0).** It has its first module. The welcome isn't in it yet.
+**This is an early build (0.11.0).** It has its first two modules. The welcome isn't in it yet.
 
 ## Install
 
@@ -21,7 +21,7 @@ On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releas
 
 ```bash
 sudo apt update
-sudo apt install ./kwomo_0.10.0_debian13_amd64.deb
+sudo apt install ./kwomo_0.11.0_debian13_amd64.deb
 ```
 
 It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your menu. To remove it: `sudo apt remove kwomo`.
@@ -56,13 +56,21 @@ Used on Linux with Wayland and tested with X11. It is written to run on the BSDs
 
 ## Modules
 
+Press **M** to turn one on or off. FFmpeg is the exception: it's always on if it's there.
+
+**Lyrics** shows the words, from a `.lrc` or `.txt` file beside the song or from inside an MP3 or FLAC. If they have times, it follows along,
+and clicking a line takes you to it. It needs Python 3.8 or later, and never goes online.
+
 **FFmpeg** plays M4A, Ogg, Opus, WMA and more, using the FFmpeg already on your computer. It is built along with kWomo if
 FFmpeg's development files are there (see Build).
 
 Rebuild it when your system moves to a new major version of FFmpeg. Until you do, kWomo says the module didn't load and
 still plays MP3, FLAC and WAV. `kwomo --modules` lists what it found. To leave it out, build with `-DKWOMO_FFMPEG=OFF`.
 
-To write one, start from `include/kwomo_module.h`. It is plain C, so any language that can build a shared library will do;
+A module can be a program in any language that reads and prints lines of JSON. **[How to make one](modules/README.md)** has a complete
+one in six lines.
+
+A module that handles sound loads into kWomo instead. To write one, start from `include/kwomo_module.h`. It is plain C, so any language that can build a shared library will do;
 `tests/module.c` is a complete one in under 50 lines. A module goes in the `modules` folder beside the program, in
 `lib/kwomo/modules` where kWomo is installed, or in `~/.local/share/kwomo/modules`. It runs inside kWomo, so only add ones you
 trust.
@@ -99,6 +107,7 @@ kWomo only ever reads your music. It writes its own settings and last list, and 
 | J or Ctrl+F | Find a song. Enter plays it, Escape goes back to the whole list |
 | Ctrl+Z, Ctrl+Y | Undo and redo, up to 100 changes to the list |
 | S | Shuffle |
+| M | Turn modules on and off |
 | T, Shift+T | Next skin, the one before |
 | R | Repeat the list, then one track, then off |
 | Ctrl+O | Open a playlist or files in place of this list |
@@ -122,7 +131,9 @@ left alone, and so are two different files of the same song.
 |---|---|
 | `src/Decoder` | Turns one file into sound |
 | `src/Modules` | Finds modules and loads them |
+| `src/Programs`, `src/Json` | Runs the modules that are programs, and talks to them |
 | `modules/ffmpeg` | The FFmpeg module |
+| `modules/lyrics` | The lyrics module |
 | `src/Engine` | Reads ahead on its own thread and joins the tracks. Knows nothing about windows |
 | `src/Tags` | Reads artist, title and album. Never writes to your music |
 | `src/Playlist` | The list, and the files that hold one |

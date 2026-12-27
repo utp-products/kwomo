@@ -2,8 +2,10 @@
 #include "Decoder.h"
 #include "Engine.h"
 #include "Find.h"
+#include "Json.h"
 #include "Modules.h"
 #include "Playlist.h"
+#include "Programs.h"
 #include "Skin.h"
 #include "Tags.h"
 
@@ -16,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 
 using namespace kwomo;
 namespace fs = std::filesystem;
@@ -495,6 +498,113 @@ int main(int argc, char** argv) {
         check(t.title == "ok" && t.artist.empty(), "a damaged tag");
         check(readTags(tone(dir / "t4.wav", 8000, 1, 10)).empty() && readTags((dir / "nowhere.mp3").string()).empty(), "no tags at all");
     }
+
+    {                                            // JSON, for talking to modules
+        Json j;
+        check(readJson(" {\"do\":\"show\", \"lines\":[{\"at\":1.5e1,\"text\":\"caf\\u00e9 \\ud83c\\udfb5\"},\"two\"], \"x\":[null,true,false,-0.5]} ", j), "reads JSON");
+        check(j.textOf("do") == "show" && j.get("lines")->list[0].get("at")->number == 15 && j.get("lines")->list[0].textOf("text") == "caf\xc3\xa9 \xf0\x9f\x8e\xb5", "and gets it right");
+        for (const char* bad : {"", "{", "[1,]", "{\"a\"}", "nope", "\"open", "1 2", "[1e999]", "\"\\q\"", "\"\\u12\"", "+1", "\"a\nb\""}) check(!readJson(bad, j), std::string("refuses ") + bad);
+        check(!readJson(std::string(100000, '['), j), "refuses JSON that's nested too deep");
+        check(readJson("\"\\ud800\"", j) && j.text == "\xef\xbf\xbd", "half a character");
+        const std::string odd = "a\"b\\c\n\x01 caf\xc3\xa9";
+        check(readJson(quoted(odd), j) && j.text == odd, "quotes and back");
+        check(quoted("caf\xe9.mp3") == "\"caf\\udce9.mp3\"" && quoted("\xed\xa0\x80") == "\"\\udced\\udca0\\udc80\"", "bytes that aren't UTF-8");
+    }
+#ifndef _WIN32
+    {                                            // modules that are programs of their own
+        const fs::path all = dir / "programs";
+        const auto make = [&](const std::string& id, const std::string& run, const std::string& script) {
+            fs::create_directories(all / id);
+            std::ofstream(all / id / "module.txt") << "# one\nname = The " << id << "\nabout = a test\n" << (run.empty() ? "" : "run = " + run + "\n");
+            std::ofstream(all / id / "go.sh") << script;
+        };
+        make("echo", "sh go.sh", "while read -r l; do echo \"$l\"; done; echo bye > ended\n");
+        make("crash", "sh go.sh", "echo hello; exit 3\n");
+        make("stubborn", "sh go.sh", "trap '' TERM HUP; while :; do sleep 0.05; done\n");
+        make("deaf", "sh go.sh", "exec sleep 30\n");
+        make("chatty", "sh go.sh", "while :; do echo on and on; done\n");
+        make("endless", "sh go.sh", "exec tr '\\0' x < /dev/zero\n");
+        make("it's $HOME; \"odd\"", "sh go.sh $HOME ;", "echo \"$1 $2\"; pwd\n");
+        make("missing", "no-such-program-here", "");
+        make("blank", "", "");
+        fs::create_directories(all / "not-one");
+        fs::create_directories(dir / "mine" / "echo");
+        std::ofstream(dir / "mine" / "echo" / "module.txt") << "name = Mine\nrun = true\n";
+        const auto found = findPrograms({all.u8string(), (dir / "nowhere").u8string()});
+        check(found.size() == 9 && found[0].id == "blank" && found[0].name == "The blank" && !found[0].trouble.empty(), "finds modules by their folders");
+        const auto mine = findPrograms({(dir / "mine").u8string(), all.u8string()});
+        check(mine.size() == 9 && std::count_if(mine.begin(), mine.end(), [](const ProgramInfo& p) { return p.name == "Mine"; }) == 1
+            && std::none_of(mine.begin(), mine.end(), [](const ProgramInfo& p) { return p.name == "The echo"; }), "yours come first");
+        const auto named = [&](const std::string& id) { return *std::find_if(found.begin(), found.end(), [&](const ProgramInfo& p) { return p.id == id; }); };
+        std::string why;
+        std::vector<std::string> said;
+        const auto hear = [&](const std::string& l) { said.push_back(l); };
+        const auto until = [&](Program& p, const std::function<bool()>& done) {
+            for (int i = 0; i < 500 && !done(); ++i) { if (!p.listen(hear)) return false; SDL_Delay(10); }
+            return true;
+        };
+        const auto now = [] { return std::chrono::steady_clock::now(); };
+        const auto took = [&](std::chrono::steady_clock::time_point from) { return std::chrono::duration<double>(now() - from).count(); };
+        {
+            Program p, q;                        // two at once: neither may keep the other's pipe open
+            check(p.start(named("echo"), why) && q.start(named("deaf"), why), "starts: " + why);
+            const std::string big(300000, 'y');  // more than a pipe holds
+            p.send("one");
+            p.send(big);
+            p.send("three");
+            until(p, [&] { return said.size() >= 3; });
+            check(said == std::vector<std::string>{"one", big, "three"}, "says it back, whole and in order");
+            const auto from = now();
+            p.stop();
+            check(took(from) < 0.35 && fs::exists(all / "echo" / "ended"), "ends by itself when kWomo hangs up, in its own folder");
+        }
+        said.clear();
+        {
+            Program p;
+            const ProgramInfo odd = named("it's $HOME; \"odd\"");
+            p.start(odd, why);
+            until(p, [&] { return said.size() >= 2; });
+            check(said.size() == 2 && said[0] == "$HOME ;" && fs::equivalent(fs::u8path(said[1]), fs::u8path(odd.folder)), "nothing in a name is read as shell");
+        }
+        said.clear();
+        {
+            Program p;
+            check(p.start(named("crash"), why), "starts one that crashes");
+            check(!until(p, [] { return false; }) && said == std::vector<std::string>{"hello"} && p.why() == "it stopped", "notices it has gone, and hears its last words");
+            p.send("anyone?");                   // must not take the player down with it
+        }
+        {
+            Program p;
+            p.start(named("stubborn"), why);
+            SDL_Delay(100);
+            const auto from = now();
+            p.stop();
+            check(took(from) < 1.5, "one that won't leave is made to");
+        }
+        {
+            Program p;
+            p.start(named("deaf"), why);
+            const auto from = now();
+            for (int i = 0; i < 100; ++i) p.send(std::string(100000, 'z'));
+            check(took(from) < 1 && !p.listen(hear) && p.why() == "it stopped listening", "never waits for one that isn't listening");
+        }
+        {
+            Program p;
+            p.start(named("chatty"), why);
+            SDL_Delay(200);
+            const auto from = now();
+            check(p.listen([](const std::string&) {}) && took(from) < 0.5, "one that never shuts up doesn't hold up the player");
+        }
+        {
+            Program p;
+            p.start(named("endless"), why);
+            check(!until(p, [] { return false; }) && p.why() == "it said too much at once", "a line with no end is cut off");
+        }
+        Program p;
+        check(!p.start(named("missing"), why) && why == "it needs no-such-program-here", "says what's missing: " + why);
+        check(!p.start(named("blank"), why) && !p.listen(hear), "one with nothing to run");
+    }
+#endif
 
     if (argc > 1) {                              // real music
         Playlist p;

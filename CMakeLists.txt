@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(kwomo VERSION 0.10.0 LANGUAGES C CXX)
+project(kwomo VERSION 0.11.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,7 +19,7 @@ add_custom_command(OUTPUT ${SKINS}
     DEPENDS cmake/skins.cmake ${SKIN_FILES})
 
 # Everything but the window. The tests use only this.
-add_library(kwomo_core STATIC src/Decoder.cpp src/Tags.cpp src/Playlist.cpp src/Engine.cpp src/Modules.cpp src/Find.cpp src/Skin.cpp ${SKINS})
+add_library(kwomo_core STATIC src/Decoder.cpp src/Tags.cpp src/Playlist.cpp src/Engine.cpp src/Modules.cpp src/Find.cpp src/Skin.cpp src/Json.cpp src/Programs.cpp ${SKINS})
 target_include_directories(kwomo_core PUBLIC src)
 target_compile_definitions(kwomo_core PRIVATE KWOMO_MODULE_DIR="${CMAKE_INSTALL_PREFIX}/lib/kwomo/modules")
 target_include_directories(kwomo_core SYSTEM PRIVATE third_party)
@@ -61,6 +61,13 @@ if(KWOMO_FFMPEG)
         message(STATUS "No FFmpeg module: M4A, Ogg, Opus and WMA won't play. It needs libavformat-dev, libavcodec-dev and libavutil-dev.")
     endif()
 endif()
+# The ones that are programs of their own. They're only copied.
+set(PROGRAMS lyrics)
+foreach(p ${PROGRAMS})
+    install(DIRECTORY modules/${p} DESTINATION lib/kwomo/modules)
+    list(APPEND COPY_PROGRAMS COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/modules/${p} ${CMAKE_BINARY_DIR}/modules/${p})
+endforeach()
+add_custom_target(programs ALL ${COPY_PROGRAMS})
 install(FILES include/kwomo_module.h DESTINATION include)
 
 enable_testing()
@@ -71,6 +78,10 @@ set_target_properties(beep PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY ${CMAKE
 add_dependencies(kwomo_tests beep)
 target_compile_definitions(kwomo_tests PRIVATE TEST_MODULES="${CMAKE_BINARY_DIR}/test-modules")
 add_test(NAME kwomo COMMAND kwomo_tests)
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND AND NOT Python3_VERSION VERSION_LESS 3.8)
+    add_test(NAME lyrics COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/lyrics.py)
+endif()
 
 install(TARGETS kwomo DESTINATION bin)
 if(UNIX AND NOT APPLE AND NOT HAIKU)
@@ -101,6 +112,7 @@ set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION sound)
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)           # works out which SDL3 and FFmpeg it was built against
+set(CPACK_DEBIAN_PACKAGE_SUGGESTS python3)          # what the lyrics module runs on
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS zenity)       # shows the Add and Save windows where the desktop doesn't
 if(NOT CPACK_DEBIAN_PACKAGE_RELEASE)
     set(CPACK_DEBIAN_PACKAGE_RELEASE 1)

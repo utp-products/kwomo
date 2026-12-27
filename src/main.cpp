@@ -1,5 +1,6 @@
 #include "App.h"
 #include "Modules.h"
+#include "Programs.h"
 
 #include <SDL3/SDL_main.h>
 
@@ -9,11 +10,14 @@
 int main(int argc, char** argv) {
     std::vector<std::string> files;
     for (int i = 1; i < argc; ++i) {
-        if (!std::strcmp(argv[i], "--version")) { std::puts("kWomo 0.10.0"); return 0; }
+        if (!std::strcmp(argv[i], "--version")) { std::puts("kWomo 0.11.0"); return 0; }
         if (!std::strcmp(argv[i], "--modules")) {
             for (const kwomo::Module& m : kwomo::modules())
                 std::printf("%s: %s\n    %s\n", m.name.c_str(), m.trouble.empty() ? m.about.c_str() : ("didn't load: " + m.trouble).c_str(), m.file.c_str());
-            if (kwomo::modules().empty()) std::puts("No modules. kWomo plays MP3, FLAC and WAV by itself.");
+            const auto programs = kwomo::findPrograms();
+            for (const kwomo::ProgramInfo& p : programs)
+                std::printf("%s: %s\n    %s\n", p.name.c_str(), p.trouble.empty() ? p.about.c_str() : ("can't run: " + p.trouble).c_str(), p.folder.c_str());
+            if (kwomo::modules().empty() && programs.empty()) std::puts("No modules. kWomo plays MP3, FLAC and WAV by itself.");
             return 0;
         }
         if (!std::strcmp(argv[i], "--help")) {
