@@ -4,20 +4,20 @@ body:
   - type: markdown
     attributes:
       value: |
-        kWomo stays small and quick, so most new things become [modules](https://github.com/utp-products/kwomo/tree/main/modules), which you
-        only have if you want them. You don't need to know which yours would be.
+        Rough ideas are welcome. kWomo stays small and quick, so most new things become [modules](https://github.com/utp-products/kwomo/tree/main/modules), which you
+        only get if you want them. You don't need to know whether yours would be one.
   - type: textarea
     id: want
     attributes:
       label: What would you like to be able to do?
-      description: Tell us what you're after, more than how it should look.
+      description: What you're trying to do matters more to us than how it should look.
     validations:
       required: true
   - type: textarea
     id: now
     attributes:
       label: How do you do it now?
-      description: Another player that does it well, or the way you get around it.
+      description: Maybe another player does it well, or you have a way around it.
   - type: checkboxes
     id: help
     attributes:

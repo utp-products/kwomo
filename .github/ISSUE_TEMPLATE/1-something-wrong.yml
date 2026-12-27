@@ -5,13 +5,13 @@ body:
     id: what
     attributes:
       label: What happened?
-      description: What you did, what you expected, and what kWomo did instead. A screenshot helps if it's something you can see.
+      description: Tell it your own way. What did you do, what did you expect, and what did kWomo do instead? If it's something you can see, a screenshot helps.
     validations:
       required: true
   - type: dropdown
     id: again
     attributes:
-      label: Does it happen again?
+      label: How often does it happen?
       options:
         - Every time
         - Sometimes
@@ -22,7 +22,7 @@ body:
     id: version
     attributes:
       label: kWomo version
-      description: "`kwomo --version` prints it."
+      description: Type `kwomo --version` in a terminal to see it.
       placeholder: 0.11.0
     validations:
       required: true
@@ -40,7 +40,7 @@ body:
     id: system
     attributes:
       label: Your system
-      description: The system and its version, and your desktop if you know it.
+      description: Which system and version, and your desktop if you know it.
       placeholder: Debian 13, KDE Plasma on Wayland
     validations:
       required: true
@@ -48,13 +48,13 @@ body:
     id: file
     attributes:
       label: What kind of file was it?
-      description: If it's about one song or playlist, say what kind. Please don't attach music unless it's yours to share.
+      description: For trouble with one song or playlist. Please don't attach music unless it's yours to share.
       placeholder: FLAC, 24-bit, 96 kHz
   - type: textarea
     id: output
     attributes:
       label: What kWomo says
       description: |
-        Paste what `kwomo --modules` prints. If it crashed, start it from a terminal and add anything it says there.
-        The folder names can include your user name. Change it if you'd rather not share it.
+        Type `kwomo --modules` in a terminal and paste what it prints. If kWomo crashed, start it with `kwomo` in a terminal and add anything that appears there.
+        Folder names in what you paste can include your user name. Change it if you'd rather not share it.
       render: text

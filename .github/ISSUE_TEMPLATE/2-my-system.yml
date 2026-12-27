@@ -4,8 +4,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Look for your system in the open issues first. If it's there, add a thumbs up, or a comment if you can test.
-        We can't promise a date, or that every system will get a build. Someone who can test makes it much more likely.
+        Want kWomo on your system? We'd like to know. Have a quick look through the [open issues](https://github.com/utp-products/kwomo/issues) first. If yours is there, give it a thumbs up, and add a comment if you can test.
+        We can't promise a date, or that every system will get a build, but someone who can test makes it much more likely.
   - type: input
     id: system
     attributes:
@@ -28,7 +28,7 @@ body:
     id: help
     attributes:
       label: Can you help?
-      description: None of these is needed to ask.
+      description: You don't need to tick any of these to ask.
       options:
         - label: I can try test builds on this system.
         - label: I can listen for gaps or clicks between tracks.
@@ -37,11 +37,11 @@ body:
   - type: input
     id: files
     attributes:
-      label: What kinds of files is your music?
-      description: kWomo plays MP3, FLAC and WAV by itself. The others need FFmpeg, which is harder to include on some systems.
+      label: What kind of files is your music in?
+      description: kWomo plays MP3, FLAC and WAV by itself. Other kinds, such as M4A, need FFmpeg, which is harder to include on some systems.
       placeholder: Mostly M4A, some MP3
   - type: textarea
     id: tried
     attributes:
       label: Have you tried it already?
-      description: If you've tried to build or run it there, say how far you got, and paste any errors.
+      description: If you've tried to build or run it there, tell us how far you got and paste any errors. It's fine if you haven't.

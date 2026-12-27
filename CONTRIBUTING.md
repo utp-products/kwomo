@@ -4,14 +4,15 @@ Thank you for wanting to. You don't have to write code: trying kWomo on a system
 
 ## Tell us something
 
-[Open an issue](https://github.com/utp-products/kwomo/issues/new/choose). There's a form for something wrong, one for asking for your
-system, and one for ideas.
+[Open an issue](https://github.com/utp-products/kwomo/issues/new/choose). It's a note to us that other people can read too. You'll need a
+free GitHub account, and it doesn't have to be polished. There's a form for something wrong, one for asking for your system, and one
+for ideas.
 
-Please don't attach music unless it's yours to share. What kind of file it is usually tells us enough. If only one file does it, a short
-one you made yourself that does the same thing is best.
+Please don't attach music unless it's yours to share. Usually it's enough to tell us what kind of file it was. If only one file causes
+the trouble, the best thing to send is a short one you made yourself that does the same.
 
-**If it's a security problem,** please don't open an issue. Use **Report a vulnerability** on the repository's
-[Security page](https://github.com/utp-products/kwomo/security), which only we can see.
+**If it's a security problem,** please don't open an issue. Go to the repository's
+[Security page](https://github.com/utp-products/kwomo/security) and choose **Report a vulnerability**. That comes to us privately.
 
 ## Make something
 
@@ -22,8 +23,8 @@ one you made yourself that does the same thing is best.
 
 ## Pull requests
 
-Open them here on GitHub. This repository is a copy of one we keep elsewhere, so we add your change there and it comes back here. Yours
-will say **Closed** instead of **Merged**, but your commits keep your name.
+Open them here on GitHub. This repository is a copy of one we keep elsewhere, so when we take a change, we add it there and it comes
+back here. Yours may then say **Closed** instead of **Merged**. That's expected, and your commits keep your name.
 
 Before you send one:
 
