@@ -52,7 +52,8 @@ run it on.
 
 `ctest --test-dir build` runs the tests. `./build/kwomo_tests ~/Music` also checks every track in a folder.
 
-Used on Linux with Wayland and tested with X11. It is written to run on the BSDs and Haiku as well, and later Windows and macOS.
+Used on Linux with Wayland and tested with X11. It is written to run on the BSDs and Haiku as well, but nobody has
+tried it there yet, or on Windows or macOS. [Want it on your system?](https://github.com/utp-products/kwomo/issues/new/choose)
 
 ## Modules
 
