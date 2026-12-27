@@ -1,0 +1,22 @@
+# A kWomo skin. Change a color, save, and click back on kWomo to see it. Colors are the usual web ones, like #3fd0b2.
+name = CD player
+
+# The window
+background     = #101113
+panel          = #191b1e
+line           = #3a3e44
+text           = #e6ebee
+quiet text     = #9aa3a8
+highlight      = #58d8cf
+highlight text = #06201f
+
+# The display
+display        = #030807
+display text   = #7df5e6
+lamp           = #ff7a5c
+unlit          = #2a5e58
+meter off      = #0e2523
+
+# The gear in the display: bars, needles, tuner, cassette, reels, boombox, cd or pocket
+gear           = cd
+# Its digits are the display text, and meter off is the segments that are dark.

@@ -17,7 +17,7 @@ lamp           = #ff6a4a
 unlit          = #5a564c
 meter off      = #2a2a2c
 
-# The gear in the display: bars, needles, tuner, cassette, reels or boombox
+# The gear in the display: bars, needles, tuner, cassette, reels, boombox, cd or pocket
 gear           = reels
 # The reels are the highlight color, and needle is the tape as well.
 dial           = #fbe9bd

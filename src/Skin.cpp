@@ -59,10 +59,10 @@ Skin readSkin(const std::string& text) {
         const std::string key = lower(trim(line.substr(0, eq))), value = eq == std::string::npos ? "" : trim(line.substr(eq + 1));
         if (key == "name") { s.name = value.substr(0, 40); continue; }
         if (key == "gear") {
-            static const char* const kinds[] = {"bars", "needles", "tuner", "cassette", "reels", "boombox"};
+            static const char* const kinds[] = {"bars", "needles", "tuner", "cassette", "reels", "boombox", "cd", "pocket"};
             const auto k = std::find(std::begin(kinds), std::end(kinds), lower(value));
             if (k != std::end(kinds)) s.look.gear = static_cast<Look::Gear>(k - std::begin(kinds));
-            else if (s.trouble.empty()) s.trouble = "line " + std::to_string(n) + ", gear isn't bars, needles, tuner, cassette, reels or boombox";
+            else if (s.trouble.empty()) s.trouble = "line " + std::to_string(n) + ", gear isn't bars, needles, tuner, cassette, reels, boombox, cd or pocket";
             continue;
         }
         const auto t = std::find_if(std::begin(things), std::end(things), [&](const auto& k) { return key == k.first; });

@@ -17,7 +17,7 @@ lamp           = #ffb04a
 unlit          = #48563f
 meter off      = #243024
 
-# The gear in the display: bars, needles, tuner, cassette, reels or boombox
+# The gear in the display: bars, needles, tuner, cassette, reels, boombox, cd or pocket
 gear           = tuner
 # The needle is the pointer, and dial red is the scale of the song.
 dial           = #2c5238

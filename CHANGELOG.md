@@ -2,6 +2,15 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## 0.10.0
+
+**New**
+
+- **CD player:** big blue-green digits and a grid of track numbers. A number goes dark once its track has played, and pressing one plays it.
+- **Pocket player:** a little gray screen with black digits, marching arrows and a bar for how far you've got.
+- [A page with a picture of every skin](https://github.com/utp-products/kwomo/tree/main/skins), and how to make and share your own.
+- For skins of your own: `gear = cd` and `gear = pocket`.
+
 ## 0.9.0
 
 **New**

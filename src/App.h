@@ -52,7 +52,7 @@ private:
     };
     struct Past { std::vector<unsigned> ids; std::string name; unsigned on = 0; };     // a list as it was
 
-    enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List, Find, Words, Repeats, Shuffle, Loop, Open, Clear, Scroll, Tune };
+    enum Name { None, Seek, Prev, PlayPause, Next, Volume, FoldIt, Add, Save, Pop, List, Find, Words, Repeats, Shuffle, Loop, Open, Clear, Scroll, Tune, Number = 100 };    // Number and up: the tracks on a CD player
 
     void draw();
     void drawMain();
@@ -63,6 +63,8 @@ private:
     void drawHubs(Canvas& c, Box window, SDL_Color wheel);
     void drawReels(Canvas& c, Box b);
     void drawBoombox(Canvas& c, Box b);
+    void drawDisc(Canvas& c, Box b);
+    void drawPocket(Canvas& c, Box b);
     double heard() const;                        // where the song is, or where you are dragging it to
     void ladder(Canvas& c, Box b, int channel);
     float displayHeight(int step) const;

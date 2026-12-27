@@ -119,7 +119,7 @@ static bool startAudio() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.9.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", "0.10.0", "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
     // Left to itself, SDL picks XWayland on Wayland desktops that lack a feature only games need.
@@ -529,6 +529,104 @@ void App::drawBoombox(Canvas& c, Box b) {
     drawHubs(c, {door.x + 6, door.y + 6, door.w - 12, door.h - 12}, look_.ink);
 }
 
+namespace {
+
+// Seven-segment digits, with the segments that are off just showing.
+float digitsWide(const std::string& s, float h) {
+    float w = 0;
+    for (const char k : s) w += h * (k == ':' ? 0.3f : 0.72f);
+    return w;
+}
+
+void drawDigits(Canvas& c, const std::string& s, float x, float y, float h, SDL_Color on, SDL_Color off) {
+    static const int lit[] = {0x77, 0x24, 0x5D, 0x6D, 0x2E, 0x6B, 0x7B, 0x25, 0x7F, 0x6F};      // top, left, right, middle, left, right, bottom
+    const float w = h * 0.5f, t = h * 0.12f, g = t * 0.62f;
+    const auto lean = [&](float py) { return (y + h - py) * 0.09f; };
+    const auto bar = [&](float x1, float y1, float x2, float y2, bool is) { c.line(x1 + lean(y1), y1, x2 + lean(y2), y2, t, is ? on : off); };
+    for (const char k : s) {
+        if (k == ':') {
+            for (const float py : {y + h * 0.3f, y + h * 0.7f}) c.dot(x + h * 0.1f + lean(py), py, t * 0.62f, on);
+            x += h * 0.3f;
+            continue;
+        }
+        const int m = k >= '0' && k <= '9' ? lit[k - '0'] : k == '-' ? 0x08 : 0;
+        const float top = y + t / 2, mid = y + h / 2, low = y + h - t / 2;
+        // The top and bottom run the full width; the sides fit between them, with a hair of space.
+        bar(x - t * 0.4f, top, x + w + t * 0.4f, top, m & 0x01);
+        bar(x, top + g, x, mid - t * 0.12f, m & 0x02);
+        bar(x + w, top + g, x + w, mid - t * 0.12f, m & 0x04);
+        bar(x + g, mid, x + w - g, mid, m & 0x08);
+        bar(x, mid + t * 0.12f, x, low - g, m & 0x10);
+        bar(x + w, mid + t * 0.12f, x + w, low - g, m & 0x20);
+        bar(x - t * 0.4f, low, x + w + t * 0.4f, low, m & 0x40);
+        x += h * 0.72f;
+    }
+}
+
+} // namespace
+
+// The numbers on the right are the tracks. One goes dark once it has been played, and pressing one plays it.
+void App::drawDisc(Canvas& c, Box b) {
+    const bool roomy = b.w > 450;
+    const float grid = roomy ? 230 : 140, left = b.w - grid - 16;
+    const std::string track = std::to_string(now_.id && current_ >= 0 ? current_ + 1 : 0), time = clock(heard());
+    const std::string two = track.size() < 2 ? "0" + track : track;
+    const float gap = roomy ? 26 : 14;
+    const float h = std::min(b.h - 26, (left - gap) / (digitsWide(two, 1) + digitsWide(time, 1)));
+    const float y = b.y + 18 + (b.h - 22 - h) / 2, tw = digitsWide(two, h);
+    c.text("Track", {b.x, y - 19, 60, 14}, 11, look_.lit);
+    c.text("Time", {b.x + tw + gap, y - 19, 60, 14}, 11, look_.lit);
+    drawDigits(c, two, b.x + 3, y, h, look_.lit, look_.dark);
+    drawDigits(c, time, b.x + tw + gap, y, h, look_.lit, look_.dark);
+
+    const int size = list_.size(), page = std::max(0, current_ >= 0 ? current_ : selected_) / 20 * 20;
+    const auto here = std::find(plays_.begin(), plays_.end(), now_.id);
+    const float w = grid / 5, tall = b.h / 4;
+    for (int i = 0; i < 20; ++i) {
+        const int n = page + i;
+        const Box cell{b.x + b.w - grid + static_cast<float>(i % 5) * w, b.y + static_cast<float>(i / 5) * tall, w, tall};
+        const Box key{cell.x + 1.5f, cell.y + 1.5f, w - 3, tall - 3};
+        const bool there = n < size, on = there && n == current_;
+        const bool played = there && !on && now_.id && here != plays_.end() && std::find(plays_.begin(), here, list_.at(n).id) != here;
+        std::string label = std::to_string(n + 1);
+        if (c.textWidth(label, 13, Face::Sans) > key.w - 2) label = label.substr(label.size() - 2);
+        if (on) c.fill(key, look_.lit);
+        else if (there && key.has(main_.mx, main_.my)) c.frame(key, look_.unlit);
+        c.text(label, key, 13, on ? look_.glass : there && !played ? look_.lit : look_.unlit, Face::Sans, Canvas::Centre);
+        if (there) main_.hot.push_back({Hot::Button, key, Number + i, [this, id = list_.at(n).id] { mark(list_.find(id), false, false); playAt(list_.find(id)); }, {}, -1});
+    }
+}
+
+// A little gray screen. The arrows march along while it plays.
+void App::drawPocket(Canvas& c, Box b) {
+    const std::string time = clock(heard());
+    const float side = b.w > 450 ? 200 : 104, h = std::min(b.h - 24, (b.w - side - 24) / digitsWide(time, 1)), wide = digitsWide(time, h);
+    drawDigits(c, time, b.x + b.w - wide - 2, b.y + 2, h, look_.lit, look_.dark);
+    const bool on = now_.id && now_.state == Now::Playing;
+    const int step = on ? static_cast<int>(now_.seconds * 3) % 4 : 0;
+    const float x = b.x + 2, w = std::min(side, b.w - wide - 30);
+    for (int i = 0; i < 4; ++i) {
+        const float ax = x + 5 + static_cast<float>(i) * 17, ay = b.y + 13;
+        const SDL_Color k = on && i == step ? look_.lit : look_.dark;
+        c.line(ax, ay - 6, ax + 7, ay, 3, k);
+        c.line(ax + 7, ay, ax, ay + 6, 3, k);
+    }
+    for (int ch = 0; ch < 2; ++ch) {             // level, in blocks that grow
+        const float y = b.y + (h > 70 ? 36 : 32) + static_cast<float>(ch) * 20, db = 20 * std::log10(std::max(1e-5f, now_.peak[static_cast<size_t>(ch)]));
+        const int n = w > 150 ? 16 : 9;
+        const float each = (w - 16) / static_cast<float>(n);
+        c.text(ch ? "R" : "L", {x, y, 14, 14}, 11, look_.lit, Face::Mono);
+        for (int i = 0; i < n; ++i) {
+            const float at = static_cast<float>(i) / static_cast<float>(n), tall = 5 + 9 * at;
+            c.fill({x + 16 + static_cast<float>(i) * each, y + 14 - tall, each - 2, tall}, db > -40 * (1 - at) ? look_.lit : look_.dark);
+        }
+    }
+    const int parts = b.w > 450 ? 48 : 28;       // and how far through the song it is
+    const float each = b.w / static_cast<float>(parts), y = b.y + b.h - 12;
+    const double done = now_.length > 0 ? heard() / now_.length : 0;
+    for (int i = 0; i < parts; ++i) c.fill({b.x + static_cast<float>(i) * each, y, each - 2, 8}, now_.id && static_cast<double>(i) < done * parts ? look_.lit : look_.dark);
+}
+
 void App::drawDisplay(Canvas& c, Box b, int step) {
     c.fill(b, look_.glass);
     c.frame(b, look_.line);
@@ -537,7 +635,8 @@ void App::drawDisplay(Canvas& c, Box b, int step) {
     const bool hidden = folded_ || popped_.canvas;
     const std::string title = hidden && !note_.empty() ? note_ : some ? list_.at(current_).label() : list_.empty() ? "Drop some music here" : "kWomo";
     const float big = step == 3 ? 24 : 17, top = step == 3 ? 30 : 22;
-    const std::string time = some ? clock(seekTo_ >= 0 ? static_cast<double>(seekTo_) * now_.length : now_.seconds) : "";
+    const bool digits = step >= 2 && (look_.gear == Look::Disc || look_.gear == Look::Pocket);     // those show the time their own way
+    const std::string time = some && !digits ? clock(seekTo_ >= 0 ? static_cast<double>(seekTo_) * now_.length : now_.seconds) : "";
     const float tw = time.empty() ? 0 : c.textWidth(time, big, Face::Mono);
     const float mid = step == 0 ? (in.h - top) / 2 : 0;
     c.text(title, {in.x, in.y + mid, in.w - tw - (tw > 0 ? 10 : 0), top}, step == 3 ? 19 : 15, look_.lit);
@@ -587,6 +686,8 @@ void App::drawDisplay(Canvas& c, Box b, int step) {
         else if (look_.gear == Look::Cassette) drawCassette(c, {in.x, y, in.w, h});
         else if (look_.gear == Look::Reels) drawReels(c, {in.x, y, in.w, h});
         else if (look_.gear == Look::Boombox) drawBoombox(c, {in.x, y, in.w, h});
+        else if (look_.gear == Look::Disc) drawDisc(c, {in.x, y, in.w, h});
+        else if (look_.gear == Look::Pocket) drawPocket(c, {in.x, y, in.w, h});
         else for (int ch = 0; ch < 2; ++ch) drawDial(c, {in.x + (in.w - 2 * w - gap) / 2 + static_cast<float>(ch) * (w + gap), y, w, h}, ch);
         if (step == 2) return;
         y += h;
@@ -1019,7 +1120,7 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
     switch (k.key) {
     case SDLK_TAB: {
         std::vector<int> names;
-        for (const Hot& h : v.hot) if (h.kind != Hot::Bar && std::find(names.begin(), names.end(), h.name) == names.end()) names.push_back(h.name);
+        for (const Hot& h : v.hot) if (h.kind != Hot::Bar && h.name < Number && std::find(names.begin(), names.end(), h.name) == names.end()) names.push_back(h.name);
         if (names.empty()) return;
         const auto at = std::find(names.begin(), names.end(), v.focus);
         const size_t n = names.size();

@@ -1,0 +1,22 @@
+# A kWomo skin. Change a color, save, and click back on kWomo to see it. Colors are the usual web ones, like #3fd0b2.
+name = Pocket player
+
+# The window
+background     = #2b3a55
+panel          = #34456a
+line           = #5a6c93
+text           = #eef2f8
+quiet text     = #b9c5dc
+highlight      = #f2c230
+highlight text = #1a1605
+
+# The display
+display        = #b4bca9
+display text   = #1c221c
+lamp           = #1c221c
+unlit          = #929b88
+meter off      = #a5ad9a
+
+# The gear in the display: bars, needles, tuner, cassette, reels, boombox, cd or pocket
+gear           = pocket
+# Its digits are the display text, and meter off is the segments that are blank.

@@ -17,7 +17,7 @@ lamp           = #ffd23e
 unlit          = #41604a
 meter off      = #1e2822
 
-# The gear in the display: bars, needles, tuner, cassette, reels or boombox
+# The gear in the display: bars, needles, tuner, cassette, reels, boombox, cd or pocket
 gear           = boombox
 # Dial is the speaker cones, dial edge the trim, needle the tape. The lights go from display text to lamp to dial red.
 dial           = #2e3036

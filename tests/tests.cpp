@@ -327,14 +327,14 @@ int main(int argc, char** argv) {
         const fs::path folder = dir / "skins";
         fs::create_directories(folder);
         const auto built = findSkins("");
-        check(built.size() == 10 && built[0].name == "Receiver" && !std::memcmp(&built[0].look, static_cast<const void*>(&static_cast<const Look&>(Look())), sizeof(Look)),
-              "has ten of its own, the first the same as the colors in the program");
+        check(built.size() == 12 && built[0].name == "Receiver" && !std::memcmp(&built[0].look, static_cast<const void*>(&static_cast<const Look&>(Look())), sizeof(Look)),
+              "has twelve of its own, the first the same as the colors in the program");
         for (const Skin& b : built) check(b.trouble.empty() && !b.name.empty(), "whose files are right: " + b.name);
         std::ofstream(folder / "b.txt") << "panel = #010203";
         std::ofstream(folder / "a.TXT") << "name = teal\ntext = #010203";
         std::ofstream(folder / "c.png") << "name = no";
         const auto all = findSkins(folder.string());
-        check(all.size() == 11 && all[1].name == "teal" && all[1].look.text.b == 3 && all[10].name == "b", "yours come after, or in place of one with the same name");
+        check(all.size() == 13 && all[1].name == "teal" && all[1].look.text.b == 3 && all[12].name == "b", "yours come after, or in place of one with the same name");
     }
     {   // taking things back
         Playlist p;
