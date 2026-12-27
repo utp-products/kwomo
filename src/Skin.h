@@ -14,6 +14,7 @@ struct Look {                                    // to begin with, what a skin g
     SDL_Color glass{0x04, 0x10, 0x0f, 255}, lit{0x8f, 0xf5, 0xdc, 255}, warm{0xff, 0xb3, 0x5c, 255}, unlit{0x2c, 0x5a, 0x51, 255}, dark{0x12, 0x34, 0x30, 255};
     enum Gear { Bars, Needles, Tuner, Cassette, Reels, Boombox, Disc, Pocket } gear = Bars;
     SDL_Color dial{0xf6, 0xe3, 0xb4, 255}, dialEdge{0xd8, 0xa4, 0x52, 255}, ink{0x2a, 0x1c, 0x10, 255}, needle{0x14, 0x12, 0x10, 255}, red{0xb8, 0x2a, 0x18, 255};
+    float zero = -6;                             // how loud 0 VU is, in dB below the loudest there is
 };
 
 struct Skin {

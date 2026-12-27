@@ -32,6 +32,8 @@ struct Now {
     int kbps = 0;
     Format format;
     std::array<float, 2> peak{};                 // left and right, 0 to 1
+    std::array<float, 2> level{};                // how loud it sounds: an average, where the loudest steady tone is 1
+    std::array<bool, 2> clipped{};               // the recording itself is cut off flat at the top
     bool spoken = false;                         // someone is speaking, whatever the music is doing
     std::array<float, 2> needle{};               // where a VU meter's would be: 1 is 0 VU
 };
@@ -55,6 +57,7 @@ public:
     void stop();
     void seek(double seconds);
     void setVolume(float v);                     // 0 to 1, as the ear hears it
+    void setZero(float db);                      // how loud a steady tone puts the needles on 0 VU, in dB below the loudest there is
     // Someone speaks: one channel, at rate(). Whatever is playing waits, and carries on from the same place. Anything you do
     // to the music in the meantime hushes them.
     void speak(std::vector<float> words);
@@ -107,7 +110,9 @@ private:
     bool primed_ = false;
 
     float volume_ = 1, gain_ = 0;
-    std::array<float, 2> last_{}, peak_{}, needle_{}, speed_{};
+    std::array<float, 2> last_{}, peak_{}, needle_{}, speed_{}, power_{}, level_{}, clip_{};
+    std::array<int, 2> flat_{};                  // samples in a row at the very top
+    float zero_ = 0.5f * 0.63662f;               // a tone at -6 dB, averaged
     std::vector<float> tail_;                    // the last moment of what was playing before a jump, fading out
     size_t tailAt_ = 0;
     std::vector<float> voice_;

@@ -93,6 +93,7 @@ private:
     void drawDisc(Canvas& c, Box b);
     void drawPocket(Canvas& c, Box b);
     double heard() const;                        // where the song is, or where you are dragging it to
+    float decibels(int channel) const;
     void ladder(Canvas& c, Box b, int channel);
     float displayHeight(int step) const;
     float headHeight(int step) const;

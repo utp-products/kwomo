@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -63,6 +64,13 @@ Skin readSkin(const std::string& text) {
             const auto k = std::find(std::begin(kinds), std::end(kinds), lower(value));
             if (k != std::end(kinds)) s.look.gear = static_cast<Look::Gear>(k - std::begin(kinds));
             else if (s.trouble.empty()) s.trouble = "line " + std::to_string(n) + ", gear isn't bars, needles, tuner, cassette, reels, boombox, cd or pocket";
+            continue;
+        }
+        if (key == "zero vu") {
+            char* end = nullptr;
+            const double v = std::strtod(value.c_str(), &end);
+            if (!value.empty() && !*end && v >= -30 && v <= 0) s.look.zero = static_cast<float>(v);
+            else if (s.trouble.empty()) s.trouble = "line " + std::to_string(n) + ", zero vu isn't a number from -30 to 0";
             continue;
         }
         const auto t = std::find_if(std::begin(things), std::end(things), [&](const auto& k) { return key == k.first; });

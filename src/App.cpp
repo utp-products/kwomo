@@ -25,6 +25,7 @@ namespace {
 
 constexpr int kEdition = 1;                      // of the welcome. One more for each new recording: everyone hears it once
 constexpr float kWelcomeOneIn = 20, kSkipOneIn = 50;            // starts, and skips
+constexpr float kHot = 4;                       // dB from the top, where the bars turn warm or red
 constexpr float kPad = 8, kGap = 6, kRow = 26, kFoot = 28, kButton = 32, kSeek = 16, kBar = 12, kItem = 25, kMore = 20;
 constexpr int kLeast = 190;                      // narrowest useful window
 
@@ -255,6 +256,7 @@ void App::run() {
         if (noteUntil_ && after >= noteUntil_) { noteUntil_ = 0; note_.clear(); dirty_ = true; }
 
         const Now was = now_;
+        engine_->setZero(look_.zero);
         now_ = engine_->now();
         if (now_.spoken != was.spoken) dirty_ = true;
         if (now_.id != was.id || now_.state != was.state) {
@@ -353,6 +355,9 @@ void App::drawMain() {
     c.end();
 }
 
+// What the bars show. Peaks touch the top all the time in anything mastered lately, so they'd say nothing: this is how loud it sounds.
+float App::decibels(int channel) const { return 20 * std::log10(std::max(1e-5f, now_.level[static_cast<size_t>(channel)])); }
+
 // Even steps of voltage, as on a real one, which is why the numbers crowd together on the left.
 void App::drawDial(Canvas& c, Box b, int channel) {
     c.clip(b);
@@ -381,7 +386,7 @@ void App::drawDial(Canvas& c, Box b, int channel) {
     c.text("VU", {cx - 20, b.y + b.h * 0.6f - 8, 40, 16}, roomy ? 15 : 13, look_.ink, Face::Sans, Canvas::Centre);
     c.text(channel ? "R" : "L", {b.x + 8, b.y + b.h - 20, 16, 14}, 12, look_.ink);
     const size_t ch = static_cast<size_t>(channel);
-    c.dot(b.x + b.w - 14, b.y + b.h - 13, 3.5f, now_.peak[ch] > 0.98f ? look_.red : look_.dialEdge);
+    c.dot(b.x + b.w - 14, b.y + b.h - 13, 3.5f, now_.clipped[ch] ? look_.red : look_.dialEdge);
     const SDL_FPoint tip = spot(angle(now_.needle[ch]), r + 5), root = spot(angle(now_.needle[ch]), 0);
     c.line(root.x, root.y, tip.x, tip.y, 1.6f, look_.needle);
     c.unclip();
@@ -411,7 +416,7 @@ void App::drawTuner(Canvas& c, Box b) {
             c.text(clock(t), {x - 24, under - 7, 48, 14}, 11, look_.red, Face::Sans, Canvas::Centre);
         }
     }
-    const float y = b.y + b.h - 13, peak = std::max(now_.peak[0], now_.peak[1]), db = 20 * std::log10(std::max(1e-5f, peak));
+    const float y = b.y + b.h - 13, db = std::max(decibels(0), decibels(1));
     c.text("Signal", {b.x + 8, y - 7, 44, 14}, 11, look_.ink);
     for (int i = 0; i < 10; ++i) c.fill({b.x + 52 + static_cast<float>(i) * 9, y - 3, 7, 7}, db > -36 + static_cast<float>(i) * 3.6f ? look_.lit : look_.dark);
     const bool on = now_.id && now_.state == Now::Playing;
@@ -427,11 +432,11 @@ void App::drawTuner(Canvas& c, Box b) {
 
 // A column of lamps, quiet at the bottom.
 void App::ladder(Canvas& c, Box b, int channel) {
-    const float db = 20 * std::log10(std::max(1e-5f, now_.peak[static_cast<size_t>(channel)]));
+    const float db = decibels(channel);
     const int n = 12;
     const float h = (b.h - 14) / n;
     for (int i = 0; i < n; ++i) {
-        const bool on = db > -39 + static_cast<float>(i) * 3.3f, hot = i >= n - 2;
+        const bool on = db > -kHot - 33 + static_cast<float>(i) * 3.3f, hot = i >= n - 2;
         c.fill({b.x, b.y + b.h - 14 - static_cast<float>(i + 1) * h, b.w, h - 2}, on ? hot ? look_.warm : look_.lit : look_.dark);
     }
     c.text(channel ? "R" : "L", {b.x - 6, b.y + b.h - 13, b.w + 12, 13}, 11, look_.lit, Face::Mono, Canvas::Centre);
@@ -541,7 +546,7 @@ void App::drawReels(Canvas& c, Box b) {
 void App::drawBoombox(Canvas& c, Box b) {
     const float big = b.h / 2, from = b.x + 2 * big + 12, wide = b.w - 4 * big - 24;
     for (int ch = 0; ch < 2; ++ch) {
-        const float cx = ch ? b.x + b.w - big : b.x + big, cy = b.y + big, loud = std::min(1.0f, now_.peak[static_cast<size_t>(ch)]);
+        const float cx = ch ? b.x + b.w - big : b.x + big, cy = b.y + big, loud = std::min(1.0f, now_.level[static_cast<size_t>(ch)]);
         c.dot(cx, cy, big - 1, look_.dialEdge);
         c.dot(cx, cy, big - 5, look_.glass);
         c.dot(cx, cy, big * (0.76f + 0.05f * loud), look_.dial);
@@ -555,11 +560,11 @@ void App::drawBoombox(Canvas& c, Box b) {
     const int lights = wide > 260 ? 24 : 14;
     for (int ch = 0; ch < 2; ++ch) {
         const float y = b.y + 3 + static_cast<float>(ch) * 13, w = (wide - 16) / static_cast<float>(lights);
-        const float db = 20 * std::log10(std::max(1e-5f, now_.peak[static_cast<size_t>(ch)]));
+        const float db = decibels(ch);
         c.text(ch ? "R" : "L", {from, y - 2, 12, 12}, 11, look_.ink, Face::Mono);
         for (int i = 0; i < lights; ++i) {
             const float at = static_cast<float>(i) / static_cast<float>(lights);
-            const SDL_Color k = at >= 0.84f ? look_.red : at >= 0.6f ? look_.warm : look_.lit;
+            const SDL_Color k = at >= 1 - kHot / 40 ? look_.red : at >= 0.6f ? look_.warm : look_.lit;
             c.fill({from + 16 + static_cast<float>(i) * w, y, w - 2, 8}, db > -40 * (1 - at) ? k : look_.dark);
         }
     }
@@ -652,7 +657,7 @@ void App::drawPocket(Canvas& c, Box b) {
         c.line(ax + 7, ay, ax, ay + 6, 3, k);
     }
     for (int ch = 0; ch < 2; ++ch) {             // level, in blocks that grow
-        const float y = b.y + (h > 70 ? 36 : 32) + static_cast<float>(ch) * 20, db = 20 * std::log10(std::max(1e-5f, now_.peak[static_cast<size_t>(ch)]));
+        const float y = b.y + (h > 70 ? 36 : 32) + static_cast<float>(ch) * 20, db = decibels(ch);
         const int n = w > 150 ? 16 : 9;
         const float each = (w - 16) / static_cast<float>(n);
         c.text(ch ? "R" : "L", {x, y, 14, 14}, 11, look_.lit, Face::Mono);
@@ -734,11 +739,11 @@ void App::drawDisplay(Canvas& c, Box b, int step) {
     } else
     for (int ch = 0; ch < 2; ++ch, y += 14) {
         c.text(ch ? "R" : "L", {in.x, y, 14, 10}, 12, look_.lit, Face::Mono);
-        const float db = 20 * std::log10(std::max(1e-5f, now_.peak[static_cast<size_t>(ch)]));
+        const float db = decibels(ch);
         const int on = static_cast<int>(std::lround(std::clamp((db + 48) / 48, 0.0f, 1.0f) * lights));
         const float w = (in.w - 18) / lights;
         for (int i = 0; i < lights; ++i)
-            c.fill({in.x + 18 + static_cast<float>(i) * w, y + 1, w - 2, 8}, i >= on ? look_.dark : i >= lights - 4 ? look_.warm : look_.lit);
+            c.fill({in.x + 18 + static_cast<float>(i) * w, y + 1, w - 2, 8}, i >= on ? look_.dark : static_cast<float>(i) >= lights * (1 - kHot / 48) ? look_.warm : look_.lit);
     }
     y += 2;
     x = in.x;

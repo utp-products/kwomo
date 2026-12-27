@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cwchar>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -54,9 +55,11 @@ Page getPage(const std::string& host, const std::string& rest, const std::string
         DWORD size = sizeof n;
         return WinHttpQueryHeaders(ask, which | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &n, &size, WINHTTP_NO_HEADER_INDEX) != 0;
     };
-    DWORD status = 0, hold = 0;
+    DWORD status = 0;
     if (!number(WINHTTP_QUERY_STATUS_CODE, status)) return fail();
-    if (number(WINHTTP_QUERY_RETRY_AFTER, hold)) p.wait = hold;
+    wchar_t hold[64] = {};                       // as text: asking for this one as a number worked in Wine but not in Windows
+    DWORD size = sizeof hold - sizeof *hold;
+    if (WinHttpQueryHeaders(ask, WINHTTP_QUERY_CUSTOM, L"Retry-After", hold, &size, WINHTTP_NO_HEADER_INDEX)) p.wait = std::max(0L, std::wcstol(hold, nullptr, 10));
     char b[16384];
     const ULONGLONG until = GetTickCount64() + 30000;
     for (DWORD n = 0;; p.body.append(b, n)) {

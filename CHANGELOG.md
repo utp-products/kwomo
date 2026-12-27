@@ -13,6 +13,8 @@ What's new in each version, newest first. A release's notes on GitHub come from 
 
 - Lyrics and Fetch lyrics are scripts now, so they no longer need Python. They work as before, and words you've already fetched are still there.
 - Jumping around in a song no longer opens the file again each time, which was slow over a network, most of all for MP3s.
+- The meters suit modern recordings, which are far louder than old ones. The needles no longer sit in the red, and the bars show how loud the music sounds, where they used to show its highest peaks and stay near the top. For quieter records, a skin can set where the red starts: `zero vu`, in [Make your own](https://github.com/utp-products/kwomo/tree/main/skins#make-your-own).
+- The small lamp on the needle meters lights only when the recording itself is clipped.
 
 ## 0.13.0
 

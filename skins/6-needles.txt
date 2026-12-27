@@ -24,3 +24,5 @@ dial edge      = #d9a14c
 dial text      = #2a1c10
 needle         = #14110e
 dial red       = #b3260f
+# How loud 0 VU is, in dB below the loudest a file can go. For older, quieter records, try -12
+zero vu        = -6

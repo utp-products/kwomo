@@ -58,6 +58,7 @@ gear       = needles
 | `unlit`, `meter off` | Words and lights that are off |
 | `gear` | `bars`, `needles`, `tuner`, `cassette`, `reels`, `boombox`, `cd` or `pocket` |
 | `dial`, `dial edge`, `dial text`, `needle`, `dial red` | Parts of the gear. Each skin's file says which |
+| `zero vu` | Not a color: how loud the music has to be to put the needles on 0, where the red starts. It's in dB below the loudest a file can go, and is -6 if you leave it out. For older, quieter records, try -12 |
 
 ## Share it
 

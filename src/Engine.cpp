@@ -143,6 +143,11 @@ void Engine::setVolume(float v) {
     volume_ = v * v;
 }
 
+void Engine::setZero(float db) {
+    std::lock_guard<std::mutex> l(m_);
+    zero_ = std::pow(10.0f, std::clamp(db, -30.0f, 0.0f) / 20) * 0.63662f;     // a sine averages 2/pi of its peak
+}
+
 uint64_t Engine::gaps() { std::lock_guard<std::mutex> l(m_); return gaps_; }
 
 Now Engine::now() {
@@ -150,10 +155,12 @@ Now Engine::now() {
     Now n;
     n.needle = needle_;
     n.spoken = !voice_.empty();
-    if (n.spoken) n.peak = peak_;                // the meters follow them too
+    if (n.spoken) { n.peak = peak_; n.level = level_; }     // the meters follow them too
     if (!active_) return n;
     n.state = playing_ ? Now::Playing : Now::Paused;
     n.peak = peak_;
+    n.level = level_;
+    for (size_t c = 0; c < 2; ++c) n.clipped[c] = clip_[c] > 0.5f;
     if (marks_.empty()) { n.id = reading_; n.seconds = wantFrom_; return n; }
     const Mark& m = marks_.front();
     n.id = m.id;
@@ -172,11 +179,14 @@ void Engine::pull(float* out, int frames) {
         const float step = 1.0f / (0.012f * static_cast<float>(rate_));          // 12 ms, end to end
         std::array<float, 2> top{};
         // A VU needle is a weight on a spring, pulled by the average level: 99% of the way in 300 ms, then 1 to 1.5% too far.
-        // 0 VU is a steady tone at -12 dBFS.
-        constexpr float kSpring = 13.51f, kDamping = 0.813f, kZero = 0.25119f * 0.63662f;
+        constexpr float kSpring = 13.51f, kDamping = 0.813f;
         const float dt = 1.0f / static_cast<float>(rate_);
+        const float quick = 1 - std::exp(-dt / 0.03f);                           // the bars average over about 30 ms
+        std::array<float, 2> loud{};
         const auto swing = [&](int c, float in) {
-            speed_[c] += dt * kSpring * (kSpring * (std::fabs(in) / kZero - needle_[c]) - 2 * kDamping * speed_[c]);
+            power_[c] += quick * (in * in - power_[c]);
+            loud[c] = std::max(loud[c], power_[c]);
+            speed_[c] += dt * kSpring * (kSpring * (std::fabs(in) / zero_ - needle_[c]) - 2 * kDamping * speed_[c]);
             needle_[c] += dt * speed_[c];
             if (needle_[c] < 0 || needle_[c] > 1.5f) { needle_[c] = std::clamp(needle_[c], 0.0f, 1.5f); speed_[c] = 0; }    // against the pin
         };
@@ -207,6 +217,8 @@ void Engine::pull(float* out, int frames) {
             for (int c = 0; c < 2; ++c) {
                 out[c] = last_[c] = in[c] * gain_;
                 top[c] = std::max(top[c], std::fabs(in[c]));
+                flat_[c] = std::fabs(in[c]) >= 0.999f ? flat_[c] + 1 : 0;
+                if (flat_[c] == 3) clip_[c] = 1;                                // one or two can be honest music
                 swing(c, playing_ ? in[c] : 0);
             }
             ++played_;
@@ -215,7 +227,11 @@ void Engine::pull(float* out, int frames) {
         }
         for (float* o = start; tailAt_ < tail_.size() && o < out; ++o, ++tailAt_) *o += tail_[tailAt_];
         const float fall = std::exp(-static_cast<float>(frames) / (0.25f * static_cast<float>(rate_)));
-        for (int c = 0; c < 2; ++c) peak_[c] = std::max(playing_ || spoken ? top[c] : 0.0f, peak_[c] * fall);
+        for (int c = 0; c < 2; ++c) {
+            peak_[c] = std::max(playing_ || spoken ? top[c] : 0.0f, peak_[c] * fall);
+            level_[c] = std::max(playing_ || spoken ? std::sqrt(2 * loud[c]) : 0.0f, level_[c] * fall);
+            clip_[c] *= fall;
+        }
         if (active_ && playing_ && ended_ && held() == 0) {
             finished = true;
             playing_ = active_ = false;

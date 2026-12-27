@@ -323,9 +323,9 @@ int main(int argc, char** argv) {
         }
         check(readTags((dir / "tagged.flac").string()).title == "Song", "and gives its title when the file has none of its own");
     }
-    {   // a VU needle: 300 ms to 99%, 1 to 1.5% too far, and 0 VU for a tone at -12 dBFS
+    {   // a VU needle: 300 ms to 99%, 1 to 1.5% too far, and 0 VU for a tone at -6 dBFS unless a skin says otherwise
         Engine e(48000);
-        e.setQueue({{1, tone(dir / "vu.wav", 48000, 2, 144000, 0, 32767 * 0.25119)}});
+        e.setQueue({{1, tone(dir / "vu.wav", 48000, 2, 144000, 0, 32767 * 0.5)}});
         e.play(1);
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
         std::vector<float> at, b(96);
@@ -338,7 +338,34 @@ int main(int argc, char** argv) {
         e.pause(true);
         for (int ms = 0; ms < 1000; ++ms) e.pull(b.data(), 48);
         check(e.now().needle[0] < 0.01f, "then falls back to rest");
+        e.setZero(-12);
+        e.play(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        for (int ms = 0; ms < 1000; ++ms) e.pull(b.data(), 48);
+        check(e.now().needle[0] > 1.49f, "and a skin can say how loud 0 VU is");
         std::printf("needle: %.4f, %ld ms, %.4f\n", static_cast<double>(settled), static_cast<long>(there), static_cast<double>(top / settled));
+    }
+    {   // the bars go by how loud it sounds, and only a recording that's cut off flat counts as clipped
+        const auto shown = [&](const char* name, double loud, double most) {        // a tone this loud, cut off there
+            const std::string p = tone(dir / name, 48000, 2, 48000, 0, 32767 * std::min(1.0, loud));
+            if (loud > 1) {
+                std::fstream f(p, std::ios::binary | std::ios::in | std::ios::out);
+                f.seekp(44);
+                for (int i = 0; i < 48000; ++i) { const int16_t s = static_cast<int16_t>(32767 * std::clamp(loud * std::sin(kTau * 441 * i / 48000), -most, most)); for (int c = 0; c < 2; ++c) f.write(reinterpret_cast<const char*>(&s), 2); }
+            }
+            Engine e(48000);
+            e.setQueue({{1, p}});
+            e.play(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            std::vector<float> b(960);
+            for (int i = 0; i < 40; ++i) e.pull(b.data(), 480);
+            return e.now();
+        };
+        check(std::fabs(shown("l1.wav", 0.5, 1).level[0] - 0.5f) < 0.02f, "a tone at half strength shows as half");
+        const Now full = shown("l2.wav", 0.998, 1), cut = shown("l3.wav", 2, 1), low = shown("l4.wav", 2, 0.9);
+        check(!full.clipped[0] && full.peak[0] > 0.99f, "loud isn't clipped");
+        check(cut.clipped[0] && cut.clipped[1], "cut off flat is");
+        check(!low.clipped[0], "but not when it's turned down after");
     }
     {   // repeating
         const std::string a = tone(dir / "r1.wav", 44100, 2, 22050), b = tone(dir / "r2.wav", 44100, 2, 22050, 22050), gone = (dir / "nowhere.wav").string();

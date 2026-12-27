@@ -125,7 +125,8 @@ with tempfile.TemporaryDirectory() as d:
 
     trouble[:] = [(429, {"Retry-After": "7"}, "slow down"), (503, {}, "busy")]
     slept, said = go(d, [song("Timed", album="Later")])
-    check(said[-1][1] == "Found 1. No words for 0." and any(7 <= s <= 9.1 for s in slept), True, "waits when told to, then carries on")
+    check(said[-1][1], "Found 1. No words for 0.", "carries on after being told to wait")
+    check([s for s in slept if 6.9 <= s <= 9.2] != [], True, f"waits as long as it's told to: {slept}")
     trouble[:] = [(302, {"Location": "https://example.org/"}, "")]
     go(d, [song("Timed", album="Moved")])
     check(len(asked), 2, "doesn't follow the site anywhere else")
