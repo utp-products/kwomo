@@ -6,7 +6,7 @@ What's new in each version, newest first. A release's notes on GitHub come from 
 
 **New**
 
-- **M4A and WMA on Windows,** including AAC and Apple Lossless. kWomo uses the decoders Windows already has, so there's nothing else to install. An M4A file that says where its sound starts and ends is trimmed to match, so no silence is added between tracks.
+- **M4A and WMA on Windows,** including AAC and Apple Lossless. kWomo uses the decoders Windows already has, so there's nothing else to install. An M4A file that says where its sound starts and ends is trimmed to match, so the encoder's padding isn't heard between tracks. Silence that's part of the recording stays.
 
 ## 0.14.2
 

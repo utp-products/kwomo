@@ -2,7 +2,7 @@
 
 # kWomo
 
-A small, quick audio player. It plays files and playlists, with no gap between tracks, and everything else is a
+A small, quick audio player. It plays files and playlists, adding no gap of its own between tracks, and everything else is a
 module you add if you want it. You get as much or as little as you desire.
 
 The smaller you make the window, the simpler it becomes: title and time when it's tiny, bitrate and meters when
