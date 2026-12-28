@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(kwomo VERSION 0.14.2 LANGUAGES C CXX)
+project(kwomo VERSION 0.15.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -66,6 +66,21 @@ if(KWOMO_FFMPEG)
         message(STATUS "No FFmpeg module: M4A, Ogg, Opus and WMA won't play. It needs libavformat-dev, libavcodec-dev and libavutil-dev.")
     endif()
 endif()
+# Windows has decoders of its own for M4A and WMA.
+if(WIN32)
+    add_library(kwomo-windows MODULE modules/windows/windows.cpp)
+    set_target_properties(kwomo-windows PROPERTIES PREFIX "" OUTPUT_NAME windows CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/modules)
+    target_compile_definitions(kwomo-windows PRIVATE _WIN32_WINNT=0x0A00 UNICODE _UNICODE)
+    target_link_libraries(kwomo-windows PRIVATE mfplat mfreadwrite mfuuid ole32 propsys shell32 uuid)
+    add_executable(mfcheck tests/mfcheck.cpp)
+    if(MINGW)
+        target_link_options(kwomo-windows PRIVATE -static)       # no DLLs of the compiler's beside it
+        target_link_options(mfcheck PRIVATE -municode)
+    endif()
+    install(TARGETS kwomo-windows LIBRARY DESTINATION lib/kwomo/modules)
+endif()
+
 # What runs the modules written in Lua. Lua is built without the parts that open files or start programs.
 file(GLOB LUA third_party/lua/*.c)
 set_source_files_properties(${LUA} PROPERTIES LANGUAGE CXX)      # so an error in a script unwinds our C++ properly

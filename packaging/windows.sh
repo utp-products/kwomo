@@ -24,13 +24,14 @@ name=kwomo_${v}_windows_x64
 rm -rf $b/$name $b/$name.zip $b/${name}_setup.exe $b/tests
 mkdir -p $b/$name $b/tests
 cp $b/make/kwomo.exe $b/make/kwomo-script.exe $s/bin/SDL3.dll $b/$name
-cp -r modules $b/$name/modules
-rm -rf $b/$name/modules/ffmpeg                   # its source; there's no Windows build of it yet
+mkdir $b/$name/modules                       # the scripts, and the one built here; not the sources
+cp -r modules/lyrics modules/fetch-lyrics modules/README.md $b/$name/modules
+cp $b/make/modules/windows.dll $b/$name/modules
 cp LICENSE $b/$name/LICENSE.txt
 cp assets/OFL.txt $b/$name/OFL.txt
 cp $b/SDL3-$sdl/LICENSE.txt $b/$name/SDL3-LICENSE.txt
 cp third_party/lua/LICENSE $b/$name/Lua-LICENSE.txt
-x86_64-w64-mingw32-strip $b/$name/kwomo.exe $b/$name/kwomo-script.exe
+x86_64-w64-mingw32-strip $b/$name/kwomo.exe $b/$name/kwomo-script.exe $b/$name/modules/windows.dll
 cp $b/make/kwomo_tests.exe $b/make/kwomo-script-test.exe $s/bin/SDL3.dll $b/tests
 cp -r $b/make/test-modules $b/tests/test-modules
 (cd $b && zip -qr $name.zip $name)

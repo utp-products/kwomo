@@ -13,7 +13,7 @@ there's room.
 kWomo runs on its own, on any Linux desktop and on Windows. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.14.2).** It has its first three modules. [See what's coming](ROADMAP.md).
+**This is an early build (0.15.0).** It has its first four modules. [See what's coming](ROADMAP.md).
 
 ## Install
 
@@ -23,7 +23,7 @@ On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releas
 
 ```bash
 sudo apt update
-sudo apt install ./kwomo_0.14.2_debian13_amd64.deb
+sudo apt install ./kwomo_0.15.0_debian13_amd64.deb
 ```
 
 It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your menu. To remove it: `sudo apt remove kwomo`.
@@ -37,7 +37,8 @@ kWomo is then in the Start menu. To open a song with it from Explorer, right-cli
 
 <img alt="kWomo on Windows 11, playing a song while it steps through its skins, with a longer stop on the VU needles." src="assets/kwomo-windows-skins.gif" width="662">
 
-It plays MP3, FLAC and WAV. M4A, Ogg, Opus and WMA don't work on Windows yet.
+It plays MP3, FLAC, WAV, M4A and WMA. Ogg and Opus don't work on Windows yet. An N edition of Windows needs Microsoft's Media Feature Pack for M4A
+and WMA.
 
 To remove it, go to **Settings**, then **Apps**, then **Installed apps**. It keeps your settings unless you say otherwise.
 
@@ -85,6 +86,8 @@ and double-clicking a line takes you to it. It never goes online.
 
 **Fetch lyrics** gets the words to your whole list from lrclib.net, for Lyrics to show. It sends only artist, title, album and length, and never
 touches your music.
+
+**Windows** plays M4A (AAC and Apple Lossless) and WMA with the decoders Windows already has. It comes with the Windows download.
 
 **FFmpeg** plays M4A, Ogg, Opus, WMA and more, using the FFmpeg already on your computer. It is built along with kWomo if
 FFmpeg's development files are there (see Build).

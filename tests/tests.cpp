@@ -8,6 +8,7 @@
 #include "Programs.h"
 #include "Skin.h"
 #include "Tags.h"
+#include "../modules/windows/mp4.h"
 
 #include <SDL3/SDL.h>
 
@@ -745,6 +746,36 @@ int main(int argc, char** argv) {
     }
 #endif
 
+    {   // what an MP4 says about the padding round its sound
+        const auto be = [](uint64_t v, int bytes) { std::string s; while (bytes--) s += static_cast<char>(v >> (8 * bytes)); return s; };
+        const auto box = [&](const char* name, const std::string& in) { return be(in.size() + 8, 4) + name + in; };
+        const std::string zero4(4, '\0');
+        const auto mp4 = [&](const std::string& edits, const std::string& comment) {
+            const std::string mvhd = box("mvhd", zero4 + be(0, 4) + be(0, 4) + be(1000, 4) + std::string(8, '\0'));
+            const std::string mdhd = box("mdhd", zero4 + be(0, 4) + be(0, 4) + be(44100, 4) + std::string(8, '\0'));
+            const std::string hdlr = box("hdlr", zero4 + zero4 + "soun" + std::string(13, '\0'));
+            std::string trak = box("mdia", mdhd + hdlr);
+            if (!edits.empty()) trak += box("edts", box("elst", edits));
+            std::string moov = mvhd + box("trak", trak);
+            if (!comment.empty())
+                moov += box("udta", box("meta", zero4 + box("ilst", box("----", box("name", zero4 + "iTunSMPB") + box("data", be(1, 4) + zero4 + comment)))));
+            const fs::path p = dir / "trim.m4a";
+            std::ofstream(p, std::ios::binary) << box("ftyp", "M4A ") << box("mdat", std::string(100, 'x')) << box("moov", moov);
+            std::FILE* f = std::fopen(p.string().c_str(), "rb");
+            const Mp4Trim t = f ? readMp4Trim(f) : Mp4Trim{};
+            if (f) std::fclose(f);
+            return t;
+        };
+        const std::string one = zero4 + be(1, 4) + be(2000, 4) + be(1024, 4) + be(0x10000, 4);
+        const std::string two = zero4 + be(2, 4) + be(1000, 4) + be(0, 4) + be(0x10000, 4) + be(1000, 4) + be(9999, 4) + be(0x10000, 4);
+        Mp4Trim t = mp4(one, "");
+        check(t.known && !t.fromComment && t.before == 1024 && t.length == 88200 && t.timescale == 44100, "reads an MP4's edit list");
+        t = mp4(one, " 00000000 00000840 000001CA 0000000000015888 00000000");
+        check(t.known && t.fromComment && t.before == 2112 && t.length == 88200, "iTunes' own note wins");
+        check(!mp4("", "").known, "leaves a file that says nothing alone");
+        check(!mp4(two, "").known, "and one that's really been edited");
+        check(!mp4(one.substr(0, 10), "").known, "and a damaged one");
+    }
     if (argc > 1) {                              // real music
         Playlist p;
         p.add(argv[1]);

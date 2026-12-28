@@ -2,7 +2,7 @@
 
 1. Set the version in `CMakeLists.txt`, `src/main.cpp`, `src/App.cpp` and `README.md`. In `CHANGELOG.md`, rename **Next** to
    the version: that part becomes the release notes. Commit and push.
-2. Tag it and push the tag: `git tag v0.14.2 && git push origin v0.14.2`.
+2. Tag it and push the tag: `git tag v0.15.0 && git push origin v0.15.0`.
 3. The mirror carries the tag to GitHub, where the **Release** action builds, tests and installs a package for Debian 13 and
    Ubuntu 26.04, and builds the Windows installer and zip and tries them on a real Windows. If any of them fails, there's no draft.
 4. On GitHub's releases page there's now a **draft** with the packages. Read it over and press **Publish**. Until then only

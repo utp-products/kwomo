@@ -4,11 +4,10 @@ This is our plan, not a promise. There are no dates, and the order can change.
 
 ## Next
 
-- **M4A and WMA on Windows.**
+- **Ogg and Opus on Windows.**
 
 ## Later, in no particular order
 
-- Ogg and Opus on Windows, after M4A and WMA
 - An equalizer
 - Visualizers
 - Liner art
