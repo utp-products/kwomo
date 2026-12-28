@@ -129,7 +129,7 @@ static bool startAudio() {
 }
 
 bool App::start(const std::vector<std::string>& files, std::string& why) {
-    SDL_SetAppMetadata("kWomo", "0.15.0", "org.uncletallest.kwomo");
+    SDL_SetAppMetadata("kWomo", KWOMO_VERSION, "org.uncletallest.kwomo");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "music");
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");          // or the click that brings a window forward does nothing else
 #if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
@@ -1468,7 +1468,26 @@ void App::openSkins(View& v, float x, float y) {
         menu_.items.push_back({k.name, [this, n = k.name] { wear(n); }, [this, l = k.look] { look_ = l; }});
     }
     menu_.items.push_back({"Make your own...", [this] { makeSkin(); }, {}});
+    menu_.items.push_back({"About kWomo...", [this, &v, x, y] { openAbout(v, x, y); }, {}});
     placeMenu(v, x, y);
+}
+
+void App::openAbout(View& v, float x, float y) {
+    closeMenu();
+    menu_ = {};
+    const char* number = SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_VERSION_STRING);
+    const std::string version = number ? number : "";
+    menu_.items.push_back({"kWomo " + version});
+    menu_.items.push_back({"Copy the version number", [this, version] {
+        say(SDL_SetClipboardText(version.c_str()) ? "Copied " + version : "Couldn't copy");
+    }});
+    menu_.items.push_back({"MIT License, (c) Jerry W Jackson."});
+    menu_.items.push_back({"The name, icon and Uncle"});
+    menu_.items.push_back({"Tallest's voice are not MIT."});
+    menu_.items.push_back({"Open the project page", [this] {
+        if (!SDL_OpenURL("https://github.com/utp-products/kwomo")) say("Can't open the page: " + std::string(SDL_GetError()));
+    }});
+    placeMenu(v, x, y);                          // nothing is lit, so Enter by itself does nothing
 }
 
 void App::placeMenu(View& v, float x, float y) {

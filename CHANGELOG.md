@@ -2,6 +2,12 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## Next
+
+**New**
+
+- **About kWomo.** Right-click anywhere but a song and choose it to see which version you have, with a button that copies the number for a bug report.
+
 ## 0.15.0
 
 **New**

@@ -146,6 +146,7 @@ private:
     void markAll();
     void openMenu(View& v, float x, float y);
     void openSkins(View& v, float x, float y);
+    void openAbout(View& v, float x, float y);
     void placeMenu(View& v, float x, float y);
     void lightMenu(int item);
     void stepMenu(int by);

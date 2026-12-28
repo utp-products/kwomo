@@ -34,6 +34,7 @@ add_custom_command(OUTPUT ${EMBEDDED}
     DEPENDS cmake/embed.cmake assets/AtkinsonHyperlegibleNext-Medium.ttf assets/AtkinsonHyperlegibleMono-Medium.ttf assets/sounds/welcome.mp3 assets/sounds/skip.mp3 ${ICONS})
 
 add_executable(kwomo WIN32 src/main.cpp src/App.cpp src/Canvas.cpp ${EMBEDDED})
+set_source_files_properties(src/main.cpp src/App.cpp PROPERTIES COMPILE_DEFINITIONS KWOMO_VERSION="${PROJECT_VERSION}")   # not the whole target: the Windows resource compiler trips on the quotes
 target_include_directories(kwomo SYSTEM PRIVATE third_party)
 target_link_libraries(kwomo PRIVATE kwomo_core)
 if(WIN32)                                        # the icon and version Explorer shows

@@ -131,6 +131,7 @@ kWomo only ever reads your music. It writes its own settings and last list, and 
 | Up, Down, Enter | Pick a track, play it |
 | Shift or Ctrl with a click, Shift+Up and Down, Ctrl+A | Pick several. While finding, Ctrl+A picks what was found |
 | Alt+Up, Alt+Down, Delete | Move or remove what you picked |
+| Right-click anywhere but a song, **About kWomo** | The version, with a button to copy it |
 | Right-click, Menu or Shift+F10 | Play, play next, remove, show in file manager, copy path |
 | Ctrl+C | Copy the file path |
 | + and - | Volume |
