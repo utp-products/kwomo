@@ -2,6 +2,14 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## 0.16.1
+
+**Fixed**
+
+- The question about opening songs and playlists with kWomo could close before anyone saw it, and then was never asked again. It now stays until you answer. If you haven't said yes yet, you'll be asked once more.
+- With **Fade between tracks too**, very short tracks lost much of themselves. A fade now takes no more than a tenth of the track.
+- A narrow window has no **Clear** button, so **Clear playlist** is now on the right-click menus too. Ctrl+Z puts the list back.
+
 ## 0.16.0
 
 **New**

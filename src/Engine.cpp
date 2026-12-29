@@ -404,7 +404,11 @@ void Engine::run() {
         if (turn == turn_ && !got && gave_ && endFade_ > 0) {                     // the whole track is in the buffer now
             uint64_t from = played_;
             if (!marks_.empty()) from = std::max(from, marks_.back().at);
-            from = std::max(from, written_ - std::min<uint64_t>(written_, static_cast<uint64_t>(endFade_ * rate_)));
+            // A short track gives up no more than a tenth of itself.
+            double fade = endFade_;
+            if (!marks_.empty() && marks_.back().format.frames && marks_.back().format.rate)
+                fade = std::min(fade, 0.1 * static_cast<double>(marks_.back().format.frames) / marks_.back().format.rate);
+            from = std::max(from, written_ - std::min<uint64_t>(written_, static_cast<uint64_t>(fade * rate_)));
             for (uint64_t at = from; at < written_; ++at) {
                 const float down = static_cast<float>(written_ - 1 - at) / static_cast<float>(written_ - from);
                 for (size_t c = 0; c < 2; ++c) ring_[(at % room_) * 2 + c] *= down * down;

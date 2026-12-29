@@ -1023,7 +1023,7 @@ void App::handle(const SDL_Event& e) {
     // The menu's own window. What happens there, happens to the menu; its mouse and keys go the usual way.
     const bool menus = hanging_ && e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST && e.window.windowID == hanging_->id();
     if (menus) {
-        if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) closeMenu();     // you went to another program
+        if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED || (e.type == SDL_EVENT_WINDOW_FOCUS_LOST && !menu_.stays)) closeMenu();     // you went to another program
         dirty_ = true;
         return;
     }
@@ -1062,7 +1062,7 @@ void App::handle(const SDL_Event& e) {
         }
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
-    case SDL_EVENT_WINDOW_RESIZED: closeMenu(); dirty_ = true; break;
+    case SDL_EVENT_WINDOW_RESIZED: if (!menu_.stays) closeMenu(); dirty_ = true; break;
     case SDL_EVENT_DROP_FILE: addFiles({e.drop.data}); break;
     default:
         if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) {
@@ -1468,6 +1468,7 @@ void App::openMenu(View& v, float x, float y) {
         k.mod = SDL_KMOD_CTRL;
         key(main_, k);
     }});
+    menu_.items.push_back({"Clear playlist", [this] { clearList(); }});
     placeMenu(v, x, y);
 }
 
@@ -1475,6 +1476,7 @@ void App::openMenu(View& v, float x, float y) {
 void App::openRoot(View& v, float x, float y) {
     closeMenu();
     menu_ = {};
+    if (!list_.empty()) menu_.items.push_back({"Clear playlist", [this] { clearList(); }, {}});
     menu_.items.push_back({"About kWomo...", [this, &v, x, y] { openAbout(v, x, y); }, {}});
     menu_.items.push_back({"Settings...", [this, &v, x, y] { openSettings(v, x, y); }, {}});
     menu_.items.push_back({"Skins...", [this, &v, x, y] { openSkins(v, x, y); }, {}});
@@ -1576,13 +1578,12 @@ void App::setDefault(int kind, bool on) {
 void App::askDefault() {
     if (!kMimeApps || askedDefault_ || !defaults::installed()) return;
     if (defaults::ours(defaults::Songs) && defaults::ours(defaults::Playlists)) return;
-    askedDefault_ = true;
     closeMenu();
     menu_ = {};
     menu_.stays = true;
     menuWords(main_, "Open songs and playlists with kWomo when you double-click them?");
-    menu_.items.push_back({"Yes", [this] { setDefault(defaults::Songs, true); setDefault(defaults::Playlists, true); }, {}});
-    menu_.items.push_back({"Not now", [] {}, {}});
+    menu_.items.push_back({"Yes", [this] { askedDefault_ = true; setDefault(defaults::Songs, true); setDefault(defaults::Playlists, true); saveSettings(); }, {}});
+    menu_.items.push_back({"Not now", [this] { askedDefault_ = true; saveSettings(); }, {}});
     menuWords(main_, "You can change this under Settings.");
     placeMenu(main_, kPad, kPad);                // nothing is lit, so Enter by itself doesn't say yes
 }
@@ -2456,7 +2457,7 @@ void App::loadSettings() {
         if (k == "fade") fade_ = static_cast<int>(std::clamp(v, 0.0, 2.0));
         if (k == "uncle") uncle_ = static_cast<float>(std::clamp(v, 0.0, 1.0));
         if (k == "welcomed") welcomed_ = static_cast<int>(v);
-        if (k == "asked_default") askedDefault_ = v != 0;
+        if (k == "answered_default") askedDefault_ = v != 0;
         if (k == "before")                       // what opened a kind of file before kWomo
             if (const size_t tab = line.find('\t', eq); tab != std::string::npos) before_[line.substr(eq + 1, tab - eq - 1)] = line.substr(tab + 1);
         if (k == "shuffle") shuffle_ = v != 0;
@@ -2473,7 +2474,7 @@ void App::saveSettings() {
         << "\nheight=" << (alone || !main_.canvas ? tall_ : static_cast<int>(main_.canvas->height())) << "\nfolded=" << (folded_ ? 1 : 0)
         << "\ntrack=" << (!remember_ ? lastTrack_ : current_ >= 0 ? current_ : selected_)
         << "\nshuffle=" << (shuffle_ ? 1 : 0) << "\nrepeat=" << static_cast<int>(loop_) << "\nskin=" << skin_
-        << "\nbeat=" << onBeat_ << "\nfade=" << fade_ << "\nuncle=" << uncle_ << "\nwelcomed=" << welcomed_ << "\nasked_default=" << askedDefault_ << '\n';
+        << "\nbeat=" << onBeat_ << "\nfade=" << fade_ << "\nuncle=" << uncle_ << "\nwelcomed=" << welcomed_ << "\nanswered_default=" << askedDefault_ << '\n';
     for (const auto& b : before_) out << "before=" << b.first << '\t' << b.second << '\n';
     for (const auto& h : helpers_)
         out << "module=" << (h->view.canvas ? static_cast<int>(h->view.canvas->width()) : h->wide) << ' '

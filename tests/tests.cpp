@@ -320,6 +320,16 @@ int main(int argc, char** argv) {
         check(h.ended && sounding(h.left) > 167000 && sounding(h.left) < 176600, "between tracks: no longer, no shorter: " + std::to_string(sounding(h.left)));
         check(top(87000) < top(40000) * 0.05f && top(89000) > top(40000) * 0.8f, "each track dies away, and the next starts whole");
     }
+    {   // a short track gives up only a tenth of itself, however long the fade is set to
+        const std::string a = tone(dir / "s.wav", 44100, 2, 44100 * 2);
+        Engine e(44100);
+        e.setFade(0, 3);
+        e.setQueue({{1, a}});
+        e.play(1);
+        const Heard h = listen(e);
+        const auto top = [&](size_t from) { float t = 0; for (size_t i = from; i < from + 1000; ++i) t = std::max(t, std::fabs(h.left[i])); return t; };
+        check(h.ended && top(77000) > top(40000) * 0.95f && top(87000) < top(40000) * 0.05f, "a short track is faded for a tenth of its length");
+    }
     {   // and with a change of rate, which holds a little back
         const std::string a = tone(dir / "q.wav", 44100, 2, 44100 * 2 + 25), b = tone(dir / "r.wav", 44100, 2, 44100 * 2);
         Engine e(48000);
