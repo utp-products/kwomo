@@ -2,10 +2,12 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
-## Next
+## 0.16.0
 
 **New**
 
+- **One window.** Opening a song or a list while kWomo is running hands it to that window, instead of starting a second one. A song joins your list and plays; a list or folder takes its place, and Ctrl+Z goes back. `kwomo --new` still opens a second window.
+- **Default player.** On Linux, kWomo asks once whether to open songs and playlists, and changes nothing unless you say yes. **Settings**, then **Default player**, turns each on or off. On Windows, **Settings** opens the page where Windows lets you choose.
 - **A shorter menu.** Right-click anywhere but a song for **About kWomo**, **Settings** and **Skins**. Fading, Uncle Tallest, modules and the needles are under Settings, and skins are under Skins.
 - **Fading.** Skip, or pick another song, and the one playing fades away before the next begins. Right-click anywhere but a song and choose **Settings**, then **Fading**, to fade between tracks too, or not at all. A full cross-fade is planned at some point.
 - **About kWomo.** Right-click anywhere but a song and choose it to see which version you have, with a button that copies the number for a bug report.
