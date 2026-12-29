@@ -1461,7 +1461,7 @@ void App::openRoot(View& v, float x, float y) {
     menu_ = {};
     menu_.items.push_back({"About kWomo...", [this, &v, x, y] { openAbout(v, x, y); }, {}});
     menu_.items.push_back({"Settings...", [this, &v, x, y] { openSettings(v, x, y); }, {}});
-    menu_.items.push_back({"Themes...", [this, &v, x, y] { openThemes(v, x, y); }, {}});
+    menu_.items.push_back({"Skins...", [this, &v, x, y] { openSkins(v, x, y); }, {}});
     placeMenu(v, x, y);
 }
 
@@ -1480,7 +1480,7 @@ void App::openSettings(View& v, float x, float y) {
     placeMenu(v, x, y);
 }
 
-void App::openThemes(View& v, float x, float y) {
+void App::openSkins(View& v, float x, float y) {
     closeMenu();
     menu_ = {};
     skins_ = findSkins(home() + "skins");

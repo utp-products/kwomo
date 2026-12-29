@@ -110,7 +110,7 @@ trust.
 kWomo comes with twelve, seven of them with 70s and 80s audio gear in the display. **[See them all](skins/README.md)**, and how to make
 your own. More, from us and from others, go on our [list of skins and modules](SKINS-AND-MODULES.md).
 
-Right-click anywhere but a song and choose **Themes** to pick one; each is tried on as you move over it. **T** steps through them.
+Right-click anywhere but a song and choose **Skins** to pick one; each is tried on as you move over it. **T** steps through them.
 
 Real VU needles have weight, so they trail the music a little, and so do ours. In the Needles and Reel to reel skins, **Settings** in that menu can make them
 land on the beat instead.

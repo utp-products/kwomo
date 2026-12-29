@@ -6,7 +6,7 @@ What's new in each version, newest first. A release's notes on GitHub come from 
 
 **New**
 
-- **A shorter menu.** Right-click anywhere but a song for **About kWomo**, **Settings** and **Themes**. Fading, Uncle Tallest, modules and the needles are under Settings, and skins are under Themes.
+- **A shorter menu.** Right-click anywhere but a song for **About kWomo**, **Settings** and **Skins**. Fading, Uncle Tallest, modules and the needles are under Settings, and skins are under Skins.
 - **Fading.** Skip, or pick another song, and the one playing fades away before the next begins. Right-click anywhere but a song and choose **Settings**, then **Fading**, to fade between tracks too, or not at all. A full cross-fade is planned at some point.
 - **About kWomo.** Right-click anywhere but a song and choose it to see which version you have, with a button that copies the number for a bug report.
 
