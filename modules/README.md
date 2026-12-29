@@ -7,7 +7,7 @@ kWomo plays music by itself. A module adds something, and only if you want it. T
 - **Everything else runs on its own**, beside kWomo. If it crashes, the music carries on. It can be a [script in Lua](#a-script) or a
   [program in any language](#a-program). The rest of this page is about these.
 
-Press **M**, or right-click anywhere but a song and choose **Modules...**, to turn one on or off. None is on until you say so, and
+Press **M**, or right-click anywhere but a song and choose **Settings**, then **Modules**, to turn one on or off. None is on until you say so, and
 kWomo remembers which you chose. Closing a module's window turns it off.
 
 **A script is held to a short list.** It can use the player's controls, read the songs in your list and files of the same name beside them, save in a

@@ -145,7 +145,9 @@ private:
     void mark(int row, bool toggle, bool range);
     void markAll();
     void openMenu(View& v, float x, float y);
-    void openSkins(View& v, float x, float y);
+    void openRoot(View& v, float x, float y);
+    void openSettings(View& v, float x, float y);
+    void openThemes(View& v, float x, float y);
     void openAbout(View& v, float x, float y);
     void openFading(View& v, float x, float y);
     void setFade(int how);

@@ -1,6 +1,6 @@
 # Skins
 
-Right-click anywhere but a song and move down the menu to try these on, or press **T** to step through them. All of them come with kWomo.
+Right-click anywhere but a song, choose **Themes** and move down the list to try these on, or press **T** to step through them. All of them come with kWomo.
 
 The ones with gear show it once the window is about 390 wide. Smaller than that, every skin has the simple display.
 

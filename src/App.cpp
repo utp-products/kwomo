@@ -1118,7 +1118,7 @@ void App::mouse(View& v, const SDL_Event& e) {
             openMenu(v, v.mx, v.my);
             break;
         }
-        if (!menu_.on) openSkins(v, v.mx, v.my); // anywhere but on a song
+        if (!menu_.on) openRoot(v, v.mx, v.my); // anywhere but on a song
     }
     if (e.button.button != SDL_BUTTON_LEFT) return;
 
@@ -1455,35 +1455,53 @@ void App::openMenu(View& v, float x, float y) {
     placeMenu(v, x, y);
 }
 
-void App::openSkins(View& v, float x, float y) {
+// What a right-click anywhere but on a song brings up. The rest is a step further in, so it stays short.
+void App::openRoot(View& v, float x, float y) {
     closeMenu();
     menu_ = {};
-    skins_ = findSkins(home() + "skins");
-    menu_.items.push_back({"Modules...", [this, &v, x, y] { openModules(v, x, y); }, {}});
-    menu_.items.push_back({"Uncle Tallest...", [this, &v, x, y] { openUncle(v, x, y); }});
+    menu_.items.push_back({"About kWomo...", [this, &v, x, y] { openAbout(v, x, y); }, {}});
+    menu_.items.push_back({"Settings...", [this, &v, x, y] { openSettings(v, x, y); }, {}});
+    menu_.items.push_back({"Themes...", [this, &v, x, y] { openThemes(v, x, y); }, {}});
+    placeMenu(v, x, y);
+}
+
+void App::openSettings(View& v, float x, float y) {
+    closeMenu();
+    menu_ = {};
+    menu_.items.push_back({"Back", [this, &v, x, y] { openRoot(v, x, y); }, {}});
     menu_.items.push_back({"Fading...", [this, &v, x, y] { openFading(v, x, y); }, {}});
+    menu_.items.push_back({"Uncle Tallest...", [this, &v, x, y] { openUncle(v, x, y); }});
+    menu_.items.push_back({"Modules...", [this, &v, x, y] { openModules(v, x, y); }, {}});
     if (look_.gear == Look::Needles || look_.gear == Look::Reels)
         menu_.items.push_back({onBeat_ ? "Needles: use real physics" : "Needles: land on the beat", [this] {
             onBeat_ = !onBeat_;
             say(onBeat_ ? "The needles land on the beat" : "The needles have real weight");
         }, {}});
+    placeMenu(v, x, y);
+}
+
+void App::openThemes(View& v, float x, float y) {
+    closeMenu();
+    menu_ = {};
+    skins_ = findSkins(home() + "skins");
+    menu_.items.push_back({"Back", [this, &v, x, y] { openRoot(v, x, y); }, {}});
     for (const Skin& k : skins_) {
         if (k.name == skin_) menu_.lit = static_cast<int>(menu_.items.size());
         menu_.items.push_back({k.name, [this, n = k.name] { wear(n); }, [this, l = k.look] { look_ = l; }});
     }
     menu_.items.push_back({"Make your own...", [this] { makeSkin(); }, {}});
-    menu_.items.push_back({"About kWomo...", [this, &v, x, y] { openAbout(v, x, y); }, {}});
     placeMenu(v, x, y);
 }
 
 void App::openFading(View& v, float x, float y) {
     closeMenu();
     menu_ = {};
+    menu_.items.push_back({"Back", [this, &v, x, y] { openSettings(v, x, y); }, {}});
     for (const char* name : {"No fading", "Fade when you skip", "Fade between tracks too"}) {
-        const int how = static_cast<int>(menu_.items.size());
+        const int how = static_cast<int>(menu_.items.size()) - 1;
         menu_.items.push_back({name, [this, how] { setFade(how); }});
     }
-    menu_.lit = fade_;
+    menu_.lit = fade_ + 1;
     placeMenu(v, x, y);
 }
 
@@ -1498,6 +1516,7 @@ void App::openAbout(View& v, float x, float y) {
     menu_ = {};
     const char* number = SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_VERSION_STRING);
     const std::string version = number ? number : "";
+    menu_.items.push_back({"Back", [this, &v, x, y] { openRoot(v, x, y); }, {}});
     menu_.items.push_back({"kWomo " + version});
     menu_.items.push_back({"Copy the version number", [this, version] {
         say(SDL_SetClipboardText(version.c_str()) ? "Copied " + version : "Couldn't copy");
@@ -1580,6 +1599,7 @@ void App::openUncle(View& v, float x, float y) {
         if (at <= 0) return "Never, unless you wake him";
         return "About 1 start in " + std::to_string(std::lround(kWelcomeOneIn / at)) + ", and 1 skip in " + std::to_string(std::lround(kSkipOneIn / at));
     };
+    menu_.items.push_back({"Back", [this, &v, x, y] { openSettings(v, x, y); }, {}});
     menu_.items.push_back({"Wake Uncle Tallest", [this] {
         if (!speak(kWelcome, kWelcomeSize)) say(sound_ ? "Turn the volume up first" : "There's no sound device to play on");
     }});
@@ -1630,6 +1650,7 @@ void App::nextSkin(int by) {
 void App::openModules(View& v, float x, float y) {
     closeMenu();
     menu_ = {};
+    menu_.items.push_back({"Back", [this, &v, x, y] { openSettings(v, x, y); }, {}});
     for (const ProgramInfo& p : findPrograms()) {
         const bool on = std::any_of(helpers_.begin(), helpers_.end(), [&](const auto& h) { return h->info.id == p.id; });
         menu_.items.push_back({(on ? "Turn off " : "Turn on ") + p.name, [this, on, p, &v, x, y] {
@@ -1642,7 +1663,7 @@ void App::openModules(View& v, float x, float y) {
     menu_.items.push_back({"Make your own...", [this] {
         if (!SDL_OpenURL("https://github.com/utp-products/kwomo/tree/main/modules")) say("Can't open the page: " + std::string(SDL_GetError()));
     }, {}});
-    menu_.lit = 0;
+    menu_.lit = 1;
     placeMenu(v, x, y);
 }
 

@@ -110,9 +110,9 @@ trust.
 kWomo comes with twelve, seven of them with 70s and 80s audio gear in the display. **[See them all](skins/README.md)**, and how to make
 your own. More, from us and from others, go on our [list of skins and modules](SKINS-AND-MODULES.md).
 
-Right-click anywhere but a song to choose; each one is tried on as you move over it. **T** steps through them.
+Right-click anywhere but a song and choose **Themes** to pick one; each is tried on as you move over it. **T** steps through them.
 
-Real VU needles have weight, so they trail the music a little, and so do ours. In the Needles and Reel to reel skins, the same menu can make them
+Real VU needles have weight, so they trail the music a little, and so do ours. In the Needles and Reel to reel skins, **Settings** in that menu can make them
 land on the beat instead.
 
 ## Use
@@ -131,8 +131,8 @@ kWomo only ever reads your music. It writes its own settings and last list, and 
 | Up, Down, Enter | Pick a track, play it |
 | Shift or Ctrl with a click, Shift+Up and Down, Ctrl+A | Pick several. While finding, Ctrl+A picks what was found |
 | Alt+Up, Alt+Down, Delete | Move or remove what you picked |
-| Right-click anywhere but a song, **About kWomo** | The version, with a button to copy it |
-| Right-click anywhere but a song, **Fading...** | Fade when you skip (as it comes), between tracks too, or not at all |
+| Right-click anywhere but a song, then **About kWomo** | The version, with a button to copy it |
+| Right-click anywhere but a song, then **Settings**, **Fading** | Fade when you skip (as it comes), between tracks too, or not at all |
 | Right-click, Menu or Shift+F10 | Play, play next, remove, show in file manager, copy path |
 | Ctrl+C | Copy the file path |
 | + and - | Volume |
