@@ -4,6 +4,8 @@
 #include "Find.h"
 #include "Json.h"
 #include "Modules.h"
+#include "Defaults.h"
+#include "Instance.h"
 #include "Playlist.h"
 #include "Programs.h"
 #include "Skin.h"
@@ -19,6 +21,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <functional>
 
 using namespace kwomo;
@@ -831,6 +834,50 @@ int main(int argc, char** argv) {
         check(!mp4("", "").known, "leaves a file that says nothing alone");
         check(!mp4(two, "").known, "and one that's really been edited");
         check(!mp4(one.substr(0, 10), "").known, "and a damaged one");
+    }
+    {   // A second launch hands over to the first
+        std::error_code ec;
+        const std::string at = (dir / "meet").string();
+        fs::create_directories(at, ec);
+#ifdef _WIN32
+        const std::string where = "kwomo-test-" + std::to_string(std::rand());
+#else
+        const std::string where = at;
+#endif
+        std::mutex lock;
+        std::vector<std::vector<std::string>> got;
+        {
+            Instance one;
+            check(one.claim(where, {}) == Instance::First, "the first one in listens");
+            one.listen([&](std::vector<std::string> f) { std::lock_guard<std::mutex> l(lock); got.push_back(std::move(f)); });
+            Instance two, three;
+            const std::vector<std::string> files{"/a b/one.mp3", "/c\nd/l\xC3\xB6.xspf"};
+            check(two.claim(where, files) == Instance::Handed, "the second hands its files over");
+            check(three.claim(where, {}) == Instance::Handed, "and one with nothing to open just knocks");
+            std::lock_guard<std::mutex> l(lock);
+            check(got.size() == 2 && got[0] == files && got[1].empty(), "they arrive as sent");
+        }
+        Instance after;
+        check(after.claim(where, {}) == Instance::First, "once it has gone, the next is first again");
+    }
+    {   // Being the default player
+        using namespace defaults;
+        std::map<std::string, std::string> before;
+        const std::string was = "# mine\n[Added Associations]\naudio/mpeg=vlc.desktop;\n\n[Default Applications]\ntext/plain=ed.desktop\naudio/mpeg=vlc.desktop;\n"
+                                "[Removed Associations]\naudio/flac=org.uncletallest.kwomo.desktop;x.desktop;\n";
+        check(!defaults::ours(was, Songs) && !defaults::ours(std::string(), Songs), "isn't the default until it is");
+        const std::string on = take(was, Songs, before);
+        check(defaults::ours(on, Songs) && !defaults::ours(on, Playlists), "takes songs, not playlists");
+        check(on.find("text/plain=ed.desktop\n") != std::string::npos && on.find("[Added Associations]\naudio/mpeg=vlc.desktop;\n") != std::string::npos
+              && on.find("audio/flac=x.desktop;\n") != std::string::npos, "leaves the rest alone");
+        check(take(on, Songs, before) == on && before["audio/mpeg"] == "vlc.desktop;", "taking twice doesn't forget what was there");
+        const std::string off = giveBack(on, Songs, before);
+        check(!defaults::ours(off, Songs) && off.find("[Default Applications]\ntext/plain=ed.desktop\naudio/mpeg=vlc.desktop;\n") != std::string::npos
+              && off.find("audio/wav=") == std::string::npos && before.empty(), "puts back what was there");
+        std::string changed = take("", Playlists, before);
+        const size_t p = changed.find("audio/mpegurl=");
+        changed.replace(p, changed.find('\n', p) - p, "audio/mpegurl=other.desktop;");
+        check(giveBack(changed, Playlists, before).find("audio/mpegurl=other.desktop;") != std::string::npos, "leaves a later choice alone");
     }
     if (argc > 1) {                              // real music
         Playlist p;

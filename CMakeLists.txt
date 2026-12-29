@@ -19,7 +19,7 @@ add_custom_command(OUTPUT ${SKINS}
     DEPENDS cmake/skins.cmake ${SKIN_FILES})
 
 # Everything but the window. The tests use only this.
-add_library(kwomo_core STATIC src/Decoder.cpp src/Tags.cpp src/Playlist.cpp src/Engine.cpp src/Modules.cpp src/Find.cpp src/Skin.cpp src/Json.cpp src/Programs.cpp ${SKINS})
+add_library(kwomo_core STATIC src/Decoder.cpp src/Tags.cpp src/Playlist.cpp src/Engine.cpp src/Modules.cpp src/Find.cpp src/Skin.cpp src/Json.cpp src/Programs.cpp src/Instance.cpp src/Defaults.cpp ${SKINS})
 target_include_directories(kwomo_core PUBLIC src)
 target_compile_definitions(kwomo_core PRIVATE KWOMO_MODULE_DIR="${CMAKE_INSTALL_PREFIX}/lib/kwomo/modules")
 target_include_directories(kwomo_core SYSTEM PRIVATE third_party)

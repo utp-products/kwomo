@@ -1,4 +1,5 @@
 #include "App.h"
+#include "Defaults.h"
 
 #include "Find.h"
 #include "Json.h"
@@ -54,8 +55,8 @@ std::string kilohertz(int hz) {
 
 constexpr double kSkipFade = 0.8, kEndFade = 3;          // seconds
 
-enum Told { Length, Trouble, End, Opened, SaveAs, Tagged, Looked, Found, Unshown };
-struct Tell { unsigned id = 0; double seconds = 0; std::string text; std::vector<std::string> files; Playlist list; };
+enum Told { Length, Trouble, End, Opened, SaveAs, Tagged, Looked, Found, Unshown, Passed };
+struct Tell { unsigned id = 0; double seconds = 0; std::string text; std::vector<std::string> files; Playlist list; bool play = false; };
 
 void SDLCALL feed(void* user, SDL_AudioStream* stream, int more, int) {
     float b[2048];
@@ -73,6 +74,22 @@ std::string home() {
     SDL_free(p);
     return s;
 }
+
+// A list or a folder takes the place of what's there; songs join it.
+bool isWhole(const std::vector<std::string>& files) {
+    return std::any_of(files.begin(), files.end(), [](const std::string& f) {
+        std::error_code ec;
+        const std::string e = plain(fs::u8path(f).extension().u8string());
+        return e == ".xspf" || e == ".m3u" || e == ".m3u8" || fs::is_directory(fs::u8path(f), ec);
+    });
+}
+
+// Where the system has a mimeapps.list to write to.
+#if defined(SDL_PLATFORM_UNIX) && !defined(SDL_PLATFORM_APPLE) && !defined(SDL_PLATFORM_HAIKU)
+constexpr bool kMimeApps = true;
+#else
+constexpr bool kMimeApps = false;
+#endif
 
 const SDL_DialogFileFilter* openKinds() {
     static const std::string all = [] { std::string s = "xspf;m3u;m3u8"; for (const auto& e : playableExtensions()) s += ";" + e; return s; }();
@@ -185,11 +202,7 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
     // One song opened from a file manager shouldn't wipe out the list you had. A whole list or folder takes its place.
     lastTrack_ = selected_;
     remember_ = files.empty();                   // and not before it has been read
-    whole_ = std::any_of(files.begin(), files.end(), [](const std::string& f) {
-        std::error_code ec;
-        const std::string e = plain(fs::u8path(f).extension().u8string());
-        return e == ".xspf" || e == ".m3u" || e == ".m3u8" || fs::is_directory(fs::u8path(f), ec);
-    });
+    whole_ = isWhole(files);
     if (!files.empty()) {
         selected_ = 0;
         playFirst_ = true;
@@ -216,6 +229,7 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
     }
     wanted_.clear();
     if (ask) askFirst(main_, kPad, kPad, *ask);
+    else askDefault();
     // The first time, and now and then after that. Never when you came to play something.
     if (files.empty() && (welcomed_ >= kEdition ? lucky(kWelcomeOneIn) : uncle_ > 0) && speak(kWelcome, kWelcomeSize)) welcomed_ = kEdition;
     return true;
@@ -252,7 +266,7 @@ void App::run() {
         // X11 says nothing about a press on another program while a menu is open, so look.
         if (hanging_ && !std::strcmp(SDL_GetCurrentVideoDriver(), "x11")) {
             if (!SDL_GetGlobalMouseState(nullptr, nullptr)) menu_.settled = true;      // the press that opened it is over
-            else if (menu_.settled && !SDL_GetMouseFocus()) closeMenu();
+            else if (menu_.settled && !menu_.stays && !SDL_GetMouseFocus()) closeMenu();
         }
         const Uint64 after = SDL_GetTicks();
         if (fitAt && after >= fitAt) { fitAt = 0; fit(); }
@@ -966,6 +980,7 @@ void App::handle(const SDL_Event& e) {
             }
             break;
         case Opened: addFiles(t->files, t->id != 0); break;
+        case Passed: handed(t->files); break;
         case Found: {
             adder_.join();
             adding_ = false;
@@ -984,14 +999,15 @@ void App::handle(const SDL_Event& e) {
                 keep();
                 remember_ = was;
             }
-            if (any && (instead || whole_ || !playFirst_)) remember_ = true;
+            if (any && (instead || whole_ || (!playFirst_ && !t->play))) remember_ = true;   // one song passed in leaves your list be
             const bool first = list_.empty();
             const int n = list_.add(std::move(t->list));
             listChanged();
             const std::string many = std::to_string(n) + (n == 1 ? " track" : " tracks");
             say(!t->text.empty() ? "Can't find anything to play in " + t->text
                 : instead ? "Opened " + many + (had ? ". Ctrl+Z goes back" : "") : "Added " + many);
-            if (playFirst_ && first && n) playFirst();
+            if (t->play && n && !instead) playAt(list_.size() - n);
+            else if (playFirst_ && first && n) playFirst();
             if (n) playFirst_ = false;
             addNext();
             break;
@@ -1472,6 +1488,12 @@ void App::openSettings(View& v, float x, float y) {
     menu_.items.push_back({"Fading...", [this, &v, x, y] { openFading(v, x, y); }, {}});
     menu_.items.push_back({"Uncle Tallest...", [this, &v, x, y] { openUncle(v, x, y); }});
     menu_.items.push_back({"Modules...", [this, &v, x, y] { openModules(v, x, y); }, {}});
+#ifdef _WIN32                                    // Windows only lets you make this choice in its own Settings
+    menu_.items.push_back({"Default apps in Windows...", [this] {
+        if (!SDL_OpenURL("ms-settings:defaultapps?registeredAppUser=kWomo")) say("Can't open Settings: " + std::string(SDL_GetError()));
+    }, {}});
+#endif
+    if (kMimeApps && defaults::installed()) menu_.items.push_back({"Default player...", [this, &v, x, y] { openDefaults(v, x, y); }, {}});
     if (look_.gear == Look::Needles || look_.gear == Look::Reels)
         menu_.items.push_back({onBeat_ ? "Needles: use real physics" : "Needles: land on the beat", [this] {
             onBeat_ = !onBeat_;
@@ -1530,6 +1552,51 @@ void App::openAbout(View& v, float x, float y) {
     placeMenu(v, x, y);                          // nothing is lit, so Enter by itself does nothing
 }
 
+void App::openDefaults(View& v, float x, float y) {
+    closeMenu();
+    menu_ = {};
+    menu_.items.push_back({"Back", [this, &v, x, y] { openSettings(v, x, y); }, {}});
+    for (const auto k : {defaults::Songs, defaults::Playlists}) {
+        const bool on = defaults::ours(k);
+        const std::string what = k == defaults::Songs ? "songs" : "playlists";
+        menu_.items.push_back({on ? "Stop opening " + what + " with kWomo" : "Open " + what + " with kWomo",
+                               [this, k, on] { setDefault(k, !on); }, {}});
+    }
+    menu_.lit = 1;
+    placeMenu(v, x, y);
+}
+void App::setDefault(int kind, bool on) {
+    const auto k = static_cast<defaults::Kind>(kind);
+    const std::string what = k == defaults::Songs ? "Songs" : "Playlists";
+    std::string why;
+    if (!defaults::set(k, on, before_, why)) { say("Couldn't change it: " + why); return; }
+    say(what + (on ? " set" : " set back"));
+    saveSettings();                              // or what to put back is lost if kWomo doesn't quit tidily
+}
+void App::askDefault() {
+    if (!kMimeApps || askedDefault_ || !defaults::installed()) return;
+    if (defaults::ours(defaults::Songs) && defaults::ours(defaults::Playlists)) return;
+    askedDefault_ = true;
+    closeMenu();
+    menu_ = {};
+    menu_.stays = true;
+    menuWords(main_, "Open songs and playlists with kWomo when you double-click them?");
+    menu_.items.push_back({"Yes", [this] { setDefault(defaults::Songs, true); setDefault(defaults::Playlists, true); }, {}});
+    menu_.items.push_back({"Not now", [] {}, {}});
+    menuWords(main_, "You can change this under Settings.");
+    placeMenu(main_, kPad, kPad);                // nothing is lit, so Enter by itself doesn't say yes
+}
+void App::menuWords(View& v, const std::string& s) {
+    const float room = std::min(340.0f, v.canvas->width() - 40);
+    std::istringstream in(s);
+    std::string row;
+    for (std::string w; in >> w;) {
+        const std::string more = row.empty() ? w : row + ' ' + w;
+        if (!row.empty() && v.canvas->textWidth(more, 14, Face::Sans) > room) { menu_.items.push_back({row, {}, {}}); row = w; }
+        else row = more;
+    }
+    menu_.items.push_back({row, {}, {}});
+}
 void App::placeMenu(View& v, float x, float y) {
     float w = 0;
     for (const auto& i : menu_.items) w = std::max(w, v.canvas->textWidth(i.label, 14, Face::Sans) + 24);
@@ -1671,17 +1738,7 @@ void App::openModules(View& v, float x, float y) {
 void App::askFirst(View& v, float x, float y, const ProgramInfo& p) {
     closeMenu();
     menu_ = {};
-    const float room = std::min(340.0f, v.canvas->width() - 40);
-    const auto words = [&](const std::string& s) {                  // folded to fit
-        std::istringstream in(s);
-        std::string row;
-        for (std::string w; in >> w;) {
-            const std::string more = row.empty() ? w : row + ' ' + w;
-            if (!row.empty() && v.canvas->textWidth(more, 14, Face::Sans) > room) { menu_.items.push_back({row, {}, {}}); row = w; }
-            else row = more;
-        }
-        menu_.items.push_back({row, {}, {}});
-    };
+    const auto words = [&](const std::string& s) { menuWords(v, s); };
     const auto before = agreed_.find(p.id);
     words(p.name + (before == agreed_.end() || before->second.empty() ? " goes online. It says it sends " : " has changed what it says it sends. Now it's ") + (p.sends.empty() ? "something, but not what" : p.sends) + (p.reaches.empty() ? "." : ", to " + p.reaches + "."));
     if (!p.limited) words("That's its own word. kWomo can't check it.");
@@ -2130,9 +2187,10 @@ void App::addNext() {
     note_ = "Looking for music...";              // until there's something better to say
     noteUntil_ = 0;
     dirty_ = true;
-    adder_ = std::thread([this, paths = std::move(toAdd_), instead = instead_] {
+    adder_ = std::thread([this, paths = std::move(toAdd_), instead = instead_, play = playNew_] {
         auto* t = new Tell;
         t->id = instead;
+        t->play = play;
         t->list.stopWhen(&enough_);
         for (const auto& p : paths) if (!t->list.add(p) && t->text.empty()) t->text = fs::u8path(p).filename().u8string();
         SDL_Event e{};
@@ -2143,6 +2201,7 @@ void App::addNext() {
     });
     toAdd_.clear();
     instead_ = false;
+    playNew_ = false;
 }
 
 void App::playAt(int i) {
@@ -2160,6 +2219,35 @@ void App::playAt(int i) {
         if (waiting != upNext_.end()) { upNext_.erase(waiting); queueUp(); }
     }
     sound(i);
+}
+
+void App::listen(Instance& instance) {
+    instance.listen([type = events_](std::vector<std::string> files) {
+        auto* t = new Tell;
+        t->files = std::move(files);
+        SDL_Event e{};
+        e.type = type;
+        e.user.code = Passed;
+        e.user.data1 = t;
+        if (!SDL_PushEvent(&e)) delete t;
+    });
+}
+void App::handed(const std::vector<std::string>& files) {
+    SDL_RestoreWindow(main_.canvas->window());
+    SDL_RaiseWindow(main_.canvas->window());        // Wayland may only mark it as wanting you
+    SDL_FlashWindow(main_.canvas->window(), SDL_FLASH_BRIEFLY);
+    if (files.empty()) return;
+    closeMenu();
+    if (isWhole(files)) { addFiles(files, true); return; }
+    if (files.size() == 1)                          // already in the list: just play it
+        for (int i = 0; i < list_.size(); ++i)
+            if (list_.at(i).path == files[0]) {
+                if (finding_) closeFind();
+                playAt(i);
+                return;
+            }
+    playNew_ = true;
+    addFiles(files);
 }
 
 void App::playFirst() {
@@ -2368,6 +2456,9 @@ void App::loadSettings() {
         if (k == "fade") fade_ = static_cast<int>(std::clamp(v, 0.0, 2.0));
         if (k == "uncle") uncle_ = static_cast<float>(std::clamp(v, 0.0, 1.0));
         if (k == "welcomed") welcomed_ = static_cast<int>(v);
+        if (k == "asked_default") askedDefault_ = v != 0;
+        if (k == "before")                       // what opened a kind of file before kWomo
+            if (const size_t tab = line.find('\t', eq); tab != std::string::npos) before_[line.substr(eq + 1, tab - eq - 1)] = line.substr(tab + 1);
         if (k == "shuffle") shuffle_ = v != 0;
         if (k == "repeat") loop_ = v == 1 ? Engine::All : v == 2 ? Engine::One : Engine::Once;
     }
@@ -2382,7 +2473,8 @@ void App::saveSettings() {
         << "\nheight=" << (alone || !main_.canvas ? tall_ : static_cast<int>(main_.canvas->height())) << "\nfolded=" << (folded_ ? 1 : 0)
         << "\ntrack=" << (!remember_ ? lastTrack_ : current_ >= 0 ? current_ : selected_)
         << "\nshuffle=" << (shuffle_ ? 1 : 0) << "\nrepeat=" << static_cast<int>(loop_) << "\nskin=" << skin_
-        << "\nbeat=" << onBeat_ << "\nfade=" << fade_ << "\nuncle=" << uncle_ << "\nwelcomed=" << welcomed_ << '\n';
+        << "\nbeat=" << onBeat_ << "\nfade=" << fade_ << "\nuncle=" << uncle_ << "\nwelcomed=" << welcomed_ << "\nasked_default=" << askedDefault_ << '\n';
+    for (const auto& b : before_) out << "before=" << b.first << '\t' << b.second << '\n';
     for (const auto& h : helpers_)
         out << "module=" << (h->view.canvas ? static_cast<int>(h->view.canvas->width()) : h->wide) << ' '
             << (h->view.canvas ? static_cast<int>(h->view.canvas->height()) : h->tall) << ' ' << h->info.id << '\n';

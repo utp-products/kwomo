@@ -149,6 +149,15 @@ kWomo only ever reads your music. It writes its own settings and last list, and 
 | Ctrl+S, Ctrl+Q | Save the list, quit |
 | Tab | Step through the buttons |
 
+**One window.** Open a song or a list while kWomo is running and that window takes it: a song joins your list and plays, a list or folder
+takes its place (Ctrl+Z goes back). `kwomo --new` opens a second window. On Wayland the window may only be marked as wanting you,
+rather than coming to the front.
+
+**Default player.** kWomo asks once, and changes nothing unless you say yes. Change it later by right-clicking, then **Settings**, then
+**Default player**, with songs and playlists apart. Stopping puts back what you had. If nothing else had claimed a kind of file, your
+system may still pick kWomo for it: choose another player in your file manager to change that. On Windows, **Settings** opens the
+page where Windows lets you choose.
+
 Plays MP3, FLAC and WAV by itself, and shows the artist and title from their tags. Reads XSPF, M3U and M3U8 playlists. Saves XSPF,
 or M3U8 if you give the file that ending. Files beside a playlist are named relative to it, so you can move them together.
 

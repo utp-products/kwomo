@@ -3,6 +3,7 @@
 
 #include "Canvas.h"
 #include "Engine.h"
+#include "Instance.h"
 #include "Playlist.h"
 #include "Programs.h"
 #include "Skin.h"
@@ -25,6 +26,7 @@ public:
     App();
     ~App();
     bool start(const std::vector<std::string>& files, std::string& why);
+    void listen(Instance& instance);            // later launches hand their files to this one
     void run();
 
 private:
@@ -59,6 +61,7 @@ private:
         int first = 0, shown = 0;                // a long one scrolls
         bool sliding = false;                    // the mouse has hold of the lit one
         bool settled = false;                    // no button has been down since it opened, at some point
+        bool stays = false;                      // a question kWomo asked by itself: a mouse somewhere else doesn't shut it
     };
     struct Helper {                              // a module that's a program, running, and the window it has if it wants one
         struct Line { double at; std::string text; };           // at: less than 0 if it has no time
@@ -150,6 +153,11 @@ private:
     void openSkins(View& v, float x, float y);
     void openAbout(View& v, float x, float y);
     void openFading(View& v, float x, float y);
+    void openDefaults(View& v, float x, float y);
+    void setDefault(int kind, bool on);
+    void askDefault();
+    void menuWords(View& v, const std::string& s);      // words in the menu, folded to fit
+    void handed(const std::vector<std::string>& files); // from a later launch
     void setFade(int how);
     void placeMenu(View& v, float x, float y);
     void lightMenu(int item);
@@ -233,6 +241,9 @@ private:
     Menu menu_;
     std::unique_ptr<Canvas> hanging_;            // the menu's own window, where the system lets it have one
     std::map<std::string, std::string> agreed_;  // modules by id, and what each said it sends when you said yes
+    std::map<std::string, std::string> before_;  // what opened each kind of file before kWomo did
+    bool askedDefault_ = false;
+    bool playNew_ = false;                       // play the first of what's being added
     std::thread shower_;                         // asks the file manager to show a file
     float scroll_ = 0;
     float grip_ = 0;                             // where on the scrollbar the mouse took hold
