@@ -8,6 +8,7 @@ This is our plan, not a promise. There are no dates, and the order can change.
 
 ## Later, in no particular order
 
+- A full cross-fade, planned at some point
 - An equalizer
 - Visualizers
 - Liner art

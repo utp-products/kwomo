@@ -57,6 +57,8 @@ public:
     void stop();
     void seek(double seconds);
     void setVolume(float v);                     // 0 to 1, as the ear hears it
+    // Seconds; 0 is none. skip: play() lets what was on die away before the next begins. end: each track dies away as it finishes.
+    void setFade(double skip, double end);
     void setZero(float db);                      // how loud a steady tone puts the needles on 0 VU, in dB below the loudest there is
     // Someone speaks: one channel, at rate(). Whatever is playing waits, and carries on from the same place. Anything you do
     // to the music in the meantime hushes them.
@@ -85,6 +87,8 @@ private:
     void run();
     void restart(unsigned id, double from);      // needs the lock
     void fadeOut();                              // needs the lock
+    void leave();                                // needs the lock; keeps what's playing, to fade it before what's next
+    void cutLeaving();                           // needs the lock; ends that fade at once, without a click
     unsigned after(unsigned id) const;
     unsigned following(unsigned id, bool gave);  // after(), for the reader: gives up on a loop with no sound in it
     size_t place(unsigned id) const;             // in queue_, or its size
@@ -120,6 +124,10 @@ private:
     float zero_ = 0.5f * 0.63662f;               // a tone at -6 dB, averaged
     std::vector<float> tail_;                    // the last moment of what was playing before a jump, fading out
     size_t tailAt_ = 0;
+    double skipFade_ = 0, endFade_ = 0;
+    std::vector<float> leaving_;                 // the song that was skipped, while it fades. The next one waits
+    size_t leavingAt_ = 0;
+    float leavingGain_ = 0;
     std::vector<float> voice_;
     size_t voiceAt_ = 0;
     float voiceGain_ = 0;

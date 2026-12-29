@@ -147,6 +147,8 @@ private:
     void openMenu(View& v, float x, float y);
     void openSkins(View& v, float x, float y);
     void openAbout(View& v, float x, float y);
+    void openFading(View& v, float x, float y);
+    void setFade(int how);
     void placeMenu(View& v, float x, float y);
     void lightMenu(int item);
     void stepMenu(int by);
@@ -214,6 +216,7 @@ private:
     std::vector<unsigned> order_;                // ids, in the order they'll play while shuffling
     std::mt19937 dice_{std::random_device{}()};
     bool onBeat_ = false;                        // needles that land on the beat, not trailing it as real ones do
+    int fade_ = 1;                               // 0: no fading. 1: when you skip. 2: between tracks too
     float uncle_ = 1;                            // how often Uncle Tallest speaks up: 0 is never, 1 is as often as he does by himself
     int welcomed_ = 0;                           // the last edition of the welcome he has said here
     bool stirred_ = false;                       // he has woken at a skip, since kWomo was opened

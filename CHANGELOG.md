@@ -6,6 +6,7 @@ What's new in each version, newest first. A release's notes on GitHub come from 
 
 **New**
 
+- **Fading.** Skip, or pick another song, and the one playing fades away before the next begins. Right-click anywhere but a song and choose **Fading...** to fade between tracks too, or not at all. A full cross-fade is planned at some point.
 - **About kWomo.** Right-click anywhere but a song and choose it to see which version you have, with a button that copies the number for a bug report.
 
 ## 0.15.0

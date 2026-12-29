@@ -52,6 +52,8 @@ std::string kilohertz(int hz) {
     return b;
 }
 
+constexpr double kSkipFade = 0.8, kEndFade = 3;          // seconds
+
 enum Told { Length, Trouble, End, Opened, SaveAs, Tagged, Looked, Found, Unshown };
 struct Tell { unsigned id = 0; double seconds = 0; std::string text; std::vector<std::string> files; Playlist list; };
 
@@ -160,6 +162,7 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
     engine_->onTrouble = [tell](unsigned id, const std::string& w) { Tell t; t.id = id; t.text = w; tell(Trouble, std::move(t)); };
     engine_->onEnd = [tell] { tell(End, {}); };
     engine_->setVolume(volume_);
+    engine_->setFade(fade_ > 0 ? kSkipFade : 0, fade_ > 1 ? kEndFade : 0);
     const SDL_AudioSpec ours{SDL_AUDIO_F32, 2, rate};
     sound_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &ours, feed, engine_.get());
     if (!sound_) deaf = SDL_GetError();
@@ -1458,6 +1461,7 @@ void App::openSkins(View& v, float x, float y) {
     skins_ = findSkins(home() + "skins");
     menu_.items.push_back({"Modules...", [this, &v, x, y] { openModules(v, x, y); }, {}});
     menu_.items.push_back({"Uncle Tallest...", [this, &v, x, y] { openUncle(v, x, y); }});
+    menu_.items.push_back({"Fading...", [this, &v, x, y] { openFading(v, x, y); }, {}});
     if (look_.gear == Look::Needles || look_.gear == Look::Reels)
         menu_.items.push_back({onBeat_ ? "Needles: use real physics" : "Needles: land on the beat", [this] {
             onBeat_ = !onBeat_;
@@ -1470,6 +1474,23 @@ void App::openSkins(View& v, float x, float y) {
     menu_.items.push_back({"Make your own...", [this] { makeSkin(); }, {}});
     menu_.items.push_back({"About kWomo...", [this, &v, x, y] { openAbout(v, x, y); }, {}});
     placeMenu(v, x, y);
+}
+
+void App::openFading(View& v, float x, float y) {
+    closeMenu();
+    menu_ = {};
+    for (const char* name : {"No fading", "Fade when you skip", "Fade between tracks too"}) {
+        const int how = static_cast<int>(menu_.items.size());
+        menu_.items.push_back({name, [this, how] { setFade(how); }});
+    }
+    menu_.lit = fade_;
+    placeMenu(v, x, y);
+}
+
+void App::setFade(int how) {
+    fade_ = how;
+    engine_->setFade(how > 0 ? kSkipFade : 0, how > 1 ? kEndFade : 0);
+    say(how == 0 ? "No fading" : how == 1 ? "Fading when you skip" : "Fading between tracks too: gapless albums will dip");
 }
 
 void App::openAbout(View& v, float x, float y) {
@@ -2323,6 +2344,7 @@ void App::loadSettings() {
             if (const size_t tab = line.find('\t', eq); tab != std::string::npos) agreed_[line.substr(eq + 1, tab - eq - 1)] = line.substr(tab + 1);
         if (k == "skin") skin_ = line.substr(eq + 1);
         if (k == "beat") onBeat_ = v != 0;
+        if (k == "fade") fade_ = static_cast<int>(std::clamp(v, 0.0, 2.0));
         if (k == "uncle") uncle_ = static_cast<float>(std::clamp(v, 0.0, 1.0));
         if (k == "welcomed") welcomed_ = static_cast<int>(v);
         if (k == "shuffle") shuffle_ = v != 0;
@@ -2339,7 +2361,7 @@ void App::saveSettings() {
         << "\nheight=" << (alone || !main_.canvas ? tall_ : static_cast<int>(main_.canvas->height())) << "\nfolded=" << (folded_ ? 1 : 0)
         << "\ntrack=" << (!remember_ ? lastTrack_ : current_ >= 0 ? current_ : selected_)
         << "\nshuffle=" << (shuffle_ ? 1 : 0) << "\nrepeat=" << static_cast<int>(loop_) << "\nskin=" << skin_
-        << "\nbeat=" << onBeat_ << "\nuncle=" << uncle_ << "\nwelcomed=" << welcomed_ << '\n';
+        << "\nbeat=" << onBeat_ << "\nfade=" << fade_ << "\nuncle=" << uncle_ << "\nwelcomed=" << welcomed_ << '\n';
     for (const auto& h : helpers_)
         out << "module=" << (h->view.canvas ? static_cast<int>(h->view.canvas->width()) : h->wide) << ' '
             << (h->view.canvas ? static_cast<int>(h->view.canvas->height()) : h->tall) << ' ' << h->info.id << '\n';

@@ -54,6 +54,33 @@ void Engine::fadeOut() {
     }
 }
 
+void Engine::leave() {
+    if (!leaving_.empty() || !playing_ || gain_ <= 0 || skipFade_ <= 0) return;      // one already dying away carries on
+    uint64_t n = std::min<uint64_t>(held(), static_cast<uint64_t>(skipFade_ * rate_));
+    if (marks_.size() > 1 && marks_[1].at > played_) n = std::min(n, marks_[1].at - played_);       // not into the track after
+    leaving_.resize(static_cast<size_t>(n) * 2);
+    for (size_t i = 0; i < n; ++i)
+        for (size_t c = 0; c < 2; ++c) leaving_[i * 2 + c] = ring_[((played_ + i) % room_) * 2 + c];
+    leavingAt_ = 0;
+    leavingGain_ = gain_;
+    if (n) gain_ = 0;                            // so fadeOut() has nothing to add
+}
+
+void Engine::cutLeaving() {
+    if (leaving_.empty()) return;
+    const size_t left = leaving_.size() / 2 - leavingAt_, n = std::min(left, static_cast<size_t>(rate_) / 40);
+    const float whole = static_cast<float>(leaving_.size() / 2);
+    tail_.assign(n * 2, 0);
+    for (size_t i = 0; i < n; ++i) {
+        const float down = 1 - static_cast<float>(leavingAt_ + i) / whole;
+        const float g = leavingGain_ * down * down * (1 - static_cast<float>(i) / static_cast<float>(n));
+        for (size_t c = 0; c < 2; ++c) tail_[i * 2 + c] = leaving_[(leavingAt_ + i) * 2 + c] * g;
+    }
+    tailAt_ = 0;
+    last_ = {};
+    leaving_.clear();
+}
+
 void Engine::restart(unsigned id, double from) {
     barren_ = 0;
     ++turn_;
@@ -104,6 +131,7 @@ void Engine::setQueue(std::vector<Item> queue, Loop loop) {
 
 void Engine::play(unsigned id, double from) {
     std::lock_guard<std::mutex> l(m_);
+    leave();
     playing_ = true;
     restart(id, from);
 }
@@ -126,6 +154,7 @@ void Engine::speak(std::vector<float> words) {
 
 void Engine::stop() {
     std::lock_guard<std::mutex> l(m_);
+    cutLeaving();
     playing_ = false;
     restart(0, 0);
 }
@@ -134,13 +163,21 @@ void Engine::seek(double seconds) {
     std::lock_guard<std::mutex> l(m_);
     if (!active_) return;
     const unsigned id = marks_.empty() ? reading_ : marks_.front().id;
-    if (id) restart(id, seconds);
+    if (!id) return;
+    cutLeaving();
+    restart(id, seconds);
 }
 
 void Engine::setVolume(float v) {
     std::lock_guard<std::mutex> l(m_);
     v = std::clamp(v, 0.0f, 1.0f);
     volume_ = v * v;
+}
+
+void Engine::setFade(double skip, double end) {
+    std::lock_guard<std::mutex> l(m_);
+    skipFade_ = std::max(0.0, skip);
+    endFade_ = std::max(0.0, end);
 }
 
 void Engine::setZero(float db) {
@@ -198,6 +235,19 @@ void Engine::pull(float* out, int frames) {
         float* const start = out;
         const bool spoken = !voice_.empty();
         for (int i = 0; i < frames; ++i, out += 2) {
+            if (!leaving_.empty()) {                                             // the old song first, then anything else
+                leavingGain_ += std::clamp(target - leavingGain_, -step, step);
+                const float whole = static_cast<float>(leaving_.size() / 2);
+                const float down = 1 - static_cast<float>(leavingAt_) / whole;
+                for (int c = 0; c < 2; ++c) {
+                    const float in = leaving_[leavingAt_ * 2 + c] * down * down;
+                    out[c] = last_[c] = in * leavingGain_;
+                    top[c] = std::max(top[c], std::fabs(in));
+                    swing(c, playing_ ? in : 0, playing_ ? in : 0);
+                }
+                if ((playing_ || leavingGain_ > 0) && ++leavingAt_ == leaving_.size() / 2) leaving_.clear();    // paused, it waits
+                continue;
+            }
             if (!voice_.empty()) {
                 voiceGain_ += std::clamp((hush_ ? 0 : volume_) - voiceGain_, -step, step);
                 const float in = voice_[voiceAt_];
@@ -239,7 +289,7 @@ void Engine::pull(float* out, int frames) {
             level_[c] = std::max(playing_ || spoken ? std::sqrt(2 * loud[c]) : 0.0f, level_[c] * fall);
             clip_[c] *= fall;
         }
-        if (active_ && playing_ && ended_ && held() == 0) {
+        if (active_ && playing_ && ended_ && held() == 0 && leaving_.empty()) {
             finished = true;
             playing_ = active_ = false;
             marks_.clear();
@@ -329,7 +379,7 @@ void Engine::run() {
             want_ = following(reading_, gave_);
             wantFrom_ = 0;
             last = want_ == 0;
-            if (last) SDL_FlushAudioStream(convert);
+            if (last || endFade_ > 0) SDL_FlushAudioStream(convert);     // all of it, or the fade misses the last of it
         }
         // Move whatever is converted into the buffer, never more than it has room for.
         for (;;) {
@@ -350,6 +400,15 @@ void Engine::run() {
             if (SDL_GetAudioStreamAvailable(convert) <= 0) break;
             wake_.wait(l, [&] { return quit_ || turn != turn_ || held() < room_ / 2; });
             if (quit_ || turn != turn_) break;
+        }
+        if (turn == turn_ && !got && gave_ && endFade_ > 0) {                     // the whole track is in the buffer now
+            uint64_t from = played_;
+            if (!marks_.empty()) from = std::max(from, marks_.back().at);
+            from = std::max(from, written_ - std::min<uint64_t>(written_, static_cast<uint64_t>(endFade_ * rate_)));
+            for (uint64_t at = from; at < written_; ++at) {
+                const float down = static_cast<float>(written_ - 1 - at) / static_cast<float>(written_ - from);
+                for (size_t c = 0; c < 2; ++c) ring_[(at % room_) * 2 + c] *= down * down;
+            }
         }
         if (turn == turn_ && last) { ended_ = true; reading_ = marks_.empty() ? 0 : marks_.back().id; }
     }

@@ -272,6 +272,62 @@ int main(int argc, char** argv) {
         const double r = roughness(h.left, 44100, 2000, 88000);
         check(skips == 8 && r < 0.004, "no click when skipping: " + std::to_string(r));
     }
+    {   // fading
+        const std::string a = tone(dir / "m.wav", 44100, 2, 44100 * 20), b = tone(dir / "n.wav", 44100, 2, 44100 * 20, 50);
+        Engine e(44100);
+        e.setFade(0.5, 0);
+        e.setQueue({{1, a}, {2, b}});
+        e.play(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::vector<float> s, part(2048);
+        const auto take = [&](int times) { for (int i = 0; i < times; ++i) { e.pull(part.data(), 1024); for (int f = 0; f < 1024; ++f) s.push_back(part[f * 2]); } };
+        const auto top = [&](size_t from, size_t n) { float t = 0; for (size_t i = from; i < from + n; ++i) t = std::max(t, std::fabs(s[i])); return t; };
+        take(20);
+        const float full = top(s.size() - 2000, 2000);
+        const size_t at = s.size();
+        e.play(2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        take(10);
+        check(e.now().id == 2 && e.now().seconds == 0, "the next song waits for the fade");
+        check(top(at, 2000) > full * 0.8f, "a skipped song starts to fade from where it was");
+        e.pause(true);
+        take(5);
+        check(top(s.size() - 1000, 1000) < 1e-3f, "pause holds the fade");
+        e.pause(false);
+        take(11);                                // 21 blocks of its 0.5 s by now
+        check(top(s.size() - 1000, 1000) < full * 0.1f && e.now().seconds == 0, "and dies away");
+        take(30);
+        check(e.now().seconds > 0.1 && top(s.size() - 2000, 2000) > full * 0.8f, "then the next one plays");
+        const double r = roughness(s, 44100, 2000, s.size() - 10);
+        check(r < 0.01 && e.gaps() == 0, "without a click or running dry: " + std::to_string(r));
+        e.play(1);
+        take(5);
+        e.stop();
+        take(5);
+        check(top(s.size() - 1000, 1000) < 1e-3f, "stop cuts a fade short");
+    }
+    {
+        const std::string a = tone(dir / "o.wav", 44100, 2, 44100 * 2), b = tone(dir / "p.wav", 44100, 2, 44100 * 2, 44100 * 2);
+        Engine e(44100);
+        e.setFade(0, 0.5);
+        e.setQueue({{1, a}, {2, b}});
+        e.play(1);
+        const Heard h = listen(e);
+        const auto top = [&](size_t from) { float t = 0; for (size_t i = from; i < from + 1000; ++i) t = std::max(t, std::fabs(h.left[i])); return t; };
+        check(h.ended && sounding(h.left) > 167000 && sounding(h.left) < 176600, "between tracks: no longer, no shorter: " + std::to_string(sounding(h.left)));
+        check(top(87000) < top(40000) * 0.05f && top(89000) > top(40000) * 0.8f, "each track dies away, and the next starts whole");
+    }
+    {   // and with a change of rate, which holds a little back
+        const std::string a = tone(dir / "q.wav", 44100, 2, 44100 * 2 + 25), b = tone(dir / "r.wav", 44100, 2, 44100 * 2);
+        Engine e(48000);
+        e.setFade(0, 0.5);
+        e.setQueue({{1, a}, {2, b}});
+        e.play(1);
+        const Heard h = listen(e);
+        // either side of where the second starts, since its tone begins from nothing
+        const double r = std::max(roughness(h.left, 48000, 2000, 96000), roughness(h.left, 48000, 96100, 180000));
+        check(h.ended && r < 0.004, "no tick after the fade when the rate changes: " + std::to_string(r));
+    }
 #ifndef _WIN32
     {   // the file stays open for a jump within it. Here it's deleted first, so opening it again would fail
         const std::string a = tone(dir / "gone.wav", 44100, 2, 44100 * 20);
