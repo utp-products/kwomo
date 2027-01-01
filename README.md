@@ -17,6 +17,8 @@ it will never need it.
 
 ## Install
 
+[What's supported](SUPPORT.md), system by system.
+
 ### Debian and Ubuntu
 
 On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releases page. Then, in the folder it landed in:
