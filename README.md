@@ -10,10 +10,10 @@ there's room.
 
 <img alt="kWomo playing a song in its boombox skin. The level lights and speakers move with the music." src="assets/kwomo-boombox-loop.gif" width="700">
 
-kWomo runs on its own, on any Linux desktop and on Windows. It's also part of koWM, our window manager, and may pick up a few extras there, but
+kWomo runs on its own, on any Linux desktop, on FreeBSD and on Windows. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.16.0).** It has its first four modules. [See what's coming](ROADMAP.md).
+**This is an early build (0.17.0).** It has its first four modules. [See what's coming](ROADMAP.md).
 
 ## Install
 
@@ -23,10 +23,20 @@ On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releas
 
 ```bash
 sudo apt update
-sudo apt install ./kwomo_0.16.0_debian13_amd64.deb
+sudo apt install ./kwomo_0.17.0_debian13_amd64.deb
 ```
 
 It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your menu. To remove it: `sudo apt remove kwomo`.
+
+### FreeBSD
+
+On FreeBSD 15.2 (amd64), download the `.pkg` from the releases page. Then, in the folder it landed in:
+
+```sh
+sudo pkg install ./kwomo_0.17.0_freebsd15.2_amd64.pkg
+```
+
+It asks for SDL3, FFmpeg, libcurl and zenity, which draws the **Add** and **Save** windows. To remove it: `sudo pkg delete kwomo`.
 
 ### Windows
 
@@ -58,6 +68,12 @@ cmake -S . -B build && cmake --build build -j
 ./build/kwomo ~/Music
 ```
 
+On FreeBSD, install these instead of the `apt` lines, then run the same two commands:
+
+```sh
+sudo pkg install cmake pkgconf sdl3 ffmpeg curl zenity
+```
+
 To put it in your menu, with its icon:
 
 ```bash
@@ -74,8 +90,8 @@ run it on.
 
 `ctest --test-dir build` runs the tests. `./build/kwomo_tests ~/Music` also checks every track in a folder.
 
-Used on Linux with Wayland, and tested with X11 and on Windows 11. It is written to run on the BSDs and Haiku as well, but nobody has
-tried it there yet, or on Windows 10 or macOS. [Want it on your system?](https://github.com/utp-products/kwomo/issues/new/choose)
+Used on Linux with Wayland, and tested with X11, on FreeBSD 15.2 and on Windows 11. It is written to run on the other BSDs and Haiku as
+well, but nobody has tried it there yet, or on Windows 10 or macOS. [Want it on your system?](https://github.com/utp-products/kwomo/issues/new/choose)
 
 ## Modules
 

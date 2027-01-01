@@ -1,5 +1,5 @@
-# DRAFT, not yet run. Builds, tests and packages kWomo in a FreeBSD VM. By hand from the Actions page for now.
-# Once it works, release.yml can call it the way it calls windows.yml.
+# Builds, tests and packages kWomo in a FreeBSD VM. A release runs it; by itself it makes no release: use
+# "Run workflow" on the Actions page.
 name: FreeBSD
 
 on:
@@ -38,6 +38,9 @@ jobs:
             pkg add build-freebsd/*.pkg
             kwomo --version
             kwomo --modules
+            # Name it like the other downloads.
+            ver=$(sed -n 's/^project(kwomo VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt)
+            mv build-freebsd/*.pkg "build-freebsd/kwomo_${ver}_freebsd15.2_amd64.pkg"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: kwomo-freebsd-15.2-amd64

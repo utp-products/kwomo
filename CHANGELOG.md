@@ -2,6 +2,12 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## 0.17.0
+
+**New**
+
+- **FreeBSD.** There's now a package for FreeBSD 15.2 on amd64.
+
 ## 0.16.1
 
 **Fixed**

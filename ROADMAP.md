@@ -15,8 +15,8 @@ This is our plan, not a promise. There are no dates, and the order can change.
 - Media keys that work while you're in another window
 - Titles in more alphabets
 - Tag editing, perhaps
-- Haiku and the BSDs. FreeBSD 15.2 already builds it unchanged, passes the tests and plays audio; there's no
-  package yet.
+- FreeBSD ports, so `pkg install kwomo` works by itself.
+- Haiku and the other BSDs.
 - macOS. We have no Mac to test on.
 
 ## 1.0
