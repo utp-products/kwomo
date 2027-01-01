@@ -1,0 +1,45 @@
+# DRAFT, not yet run. Builds, tests and packages kWomo in a FreeBSD VM. By hand from the Actions page for now.
+# Once it works, release.yml can call it the way it calls windows.yml.
+name: FreeBSD
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.server_url == 'https://github.com'     # Forgejo reads this folder too
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, test and package in FreeBSD
+        uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1.6.2
+        with:
+          release: "15.2"
+          usesh: true
+          prepare: |
+            pkg install -y cmake ninja pkgconf sdl3 ffmpeg curl python3
+          run: |
+            set -eu
+            cmake -B build-freebsd -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local \
+              -DKWOMO_REQUIRE_FFMPEG=ON -DKWOMO_REQUIRE_CURL=ON
+            cmake --build build-freebsd
+            ctest --test-dir build-freebsd --output-on-failure
+            # Ask pkg for the origins rather than guessing them.
+            deps=$(pkg query %o sdl3 ffmpeg curl | paste -sd ';' -)
+            (cd build-freebsd && cpack -G FREEBSD -D CPACK_PACKAGING_INSTALL_PREFIX=/usr/local \
+              -D CPACK_FREEBSD_PACKAGE_DEPS="$deps")
+            pkg add build-freebsd/*.pkg
+            kwomo --version
+            kwomo --modules
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: kwomo-freebsd-15.2-amd64
+          path: build-freebsd/*.pkg
+          if-no-files-found: error
