@@ -173,4 +173,6 @@ set(CPACK_DEBIAN_PACKAGE_RECOMMENDS zenity)       # shows the Add and Save windo
 if(NOT CPACK_DEBIAN_PACKAGE_RELEASE)
     set(CPACK_DEBIAN_PACKAGE_RELEASE 1)
 endif()
+set(CPACK_FREEBSD_PACKAGE_LICENSE MIT)           # pkg won't make a package without one
+set(CPACK_FREEBSD_PACKAGE_ORIGIN audio/kwomo)    # or it files itself under misc/bogus
 include(CPack)
