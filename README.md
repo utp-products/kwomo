@@ -206,6 +206,10 @@ left alone, and so are two different files of the same song.
 The sound card only ever takes from a five-second buffer, so a slow disk or network folder has time to recover. The tests
 join two halves of a pure tone and fail if there is a click between them.
 
+## Support kWomo
+
+kWomo is free, and stays that way. If it earns its keep, you can [buy me a coffee](https://ko-fi.com/uncletallest) or [become a member](https://ko-fi.com/uncletallest/tiers).
+
 ## Credits
 
 [SDL3](https://libsdl.org) (zlib licence), [dr_libs](https://github.com/mackron/dr_libs) and
