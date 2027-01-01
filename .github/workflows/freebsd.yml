@@ -24,7 +24,7 @@ jobs:
           release: "15.2"
           usesh: true
           prepare: |
-            pkg install -y cmake ninja pkgconf sdl3 ffmpeg curl python3
+            pkg install -y cmake ninja pkgconf sdl3 ffmpeg curl python3 zenity
           run: |
             set -eu
             cmake -B build-freebsd -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local \
@@ -32,7 +32,7 @@ jobs:
             cmake --build build-freebsd
             ctest --test-dir build-freebsd --output-on-failure
             # Ask pkg for the origins rather than guessing them.
-            deps=$(pkg query %o sdl3 ffmpeg curl | paste -sd ';' -)
+            deps=$(pkg query %o sdl3 ffmpeg curl zenity | paste -sd ';' -)   # zenity: the Add and Save windows
             (cd build-freebsd && cpack -G FREEBSD -D CPACK_PACKAGING_INSTALL_PREFIX=/usr/local \
               -D CPACK_FREEBSD_PACKAGE_DEPS="$deps")
             pkg add build-freebsd/*.pkg
