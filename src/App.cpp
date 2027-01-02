@@ -75,6 +75,15 @@ std::string home() {
     return s;
 }
 
+std::string settingsFile() { return defaults::userFile(defaults::Config, "settings", home()); }
+std::string lastFile(const char* name) { return defaults::userFile(defaults::State, name, home()); }
+
+// Its folder may not be there yet.
+void makeRoom(const std::string& file) {
+    std::error_code ec;
+    fs::create_directories(fs::u8path(file).parent_path(), ec);
+}
+
 // A list or a folder takes the place of what's there; songs join it.
 bool isWhole(const std::vector<std::string>& files) {
     return std::any_of(files.begin(), files.end(), [](const std::string& f) {
@@ -127,6 +136,7 @@ App::~App() {
     SDL_DestroyAudioStream(sound_);              // stops the sound card before the engine goes
     engine_.reset();
     hanging_.reset();
+    keys_.canvas.reset();
     popped_.canvas.reset();
     main_.canvas.reset();
     SDL_Quit();
@@ -211,7 +221,7 @@ bool App::start(const std::vector<std::string>& files, std::string& why) {
         const int at = selected_;
         std::error_code ec;
         for (const char* last : {"last.xspf", "last.m3u8"})      // before 0.2.1 it was an M3U8
-            if (fs::exists(fs::u8path(home() + last), ec)) { list_.add(home() + last); break; }
+            if (const std::string f = lastFile(last); fs::exists(fs::u8path(f), ec)) { list_.add(f); break; }
         selected_ = at;
         for (const Track& t : list_.tracks()) if (t.artist.empty() || t.seconds <= 0) break; else measured_ = t.id;
         listChanged();
@@ -314,6 +324,7 @@ void App::draw() {
         if (menu_.on == &popped_ && !hanging_) drawMenu(c, menu_.box);
         c.end();
     }
+    if (keys_.canvas && all) drawPage();
     if (hanging_ && all) {
         hanging_->begin(look_.panel);
         drawMenu(*hanging_, {0, 0, hanging_->width(), hanging_->height()});
@@ -944,12 +955,189 @@ void App::slider(View& v, Name n, Box b, float at, std::function<void(float)> sl
     v.hot.push_back({Hot::Slider, b, n, {}, std::move(slide), -1});
 }
 
+// ---------------------------------------------------------------- help and the keyboard shortcuts
+
+namespace {
+// A space between keys pressed together, a | between ones that do the same.
+struct Shortcut { const char *keys, *does; };
+struct Section { const char* title; std::vector<Shortcut> rows; };
+const std::vector<Section>& shortcuts() {
+    static const std::vector<Section> all = {
+        {"Playing", {{"Space", "Play or pause"}, {"Left|Right", "Back or ahead 5 seconds"}, {"Shift Left|Right", "Back or ahead 30 seconds"},
+                     {"Ctrl Left|Right", "Previous or next song"}, {"+|-", "Louder or quieter"}, {"S", "Shuffle on or off"},
+                     {"R", "Repeat: all, one, off"}}},
+        {"The window", {{"F", "Fold the playlist away"}, {"T|Shift T", "Next or previous skin"}, {"M", "Modules"},
+                        {"Tab", "Move between buttons"}, {"F1", "Help"}, {"Ctrl ?", "These shortcuts"}, {"Esc", "Close this window"}, {"Ctrl Q", "Quit"}}},
+        {"The playlist", {{"Up|Down", "Choose a song"}, {"PgUp|PgDn", "Jump ten songs"}, {"Home|End", "First or last song"},
+                          {"Enter", "Play the chosen song"}, {"Shift Up|Down", "Choose several"}, {"Ctrl A", "Choose them all"},
+                          {"Alt Up|Down", "Move the chosen up or down"}, {"Delete", "Remove from the list"}, {"J|Ctrl F", "Find a song"},
+                          {"Ctrl C", "Copy the file's location"}, {"Ctrl Z", "Undo"}, {"Ctrl Y", "Redo"}, {"Menu|Shift F10", "Song menu"}}},
+        {"Files", {{"Ctrl O", "Open, replacing the list"}, {"Ctrl Shift O", "Add to the list"}, {"Ctrl S", "Save the list"},
+                   {"Ctrl N", "Clear the list"}}},
+    };
+    return all;
+}
+constexpr float kLine = 27, kHeading = 34, kKeys = 160;
+
+// Plain words for someone who has just installed it. Keep it short, and true when a feature changes.
+struct Topic { const char* title; std::vector<const char*> says; };
+const std::vector<Topic>& topics() {
+    static const std::vector<Topic> all = {
+        {"Playing music", {"Drop songs or folders on the window, or press Add. Double-click a song to play it.",
+                           "kWomo never changes your music files."}},
+        {"Playlists", {"The list you had is there next time you open kWomo.",
+                       "Save keeps a list in a file of its own. Ctrl+O opens a saved list in place of the current one.",
+                       "Find looks through the list as you type. Ctrl+Z undoes a change to the list."}},
+        {"The window", {"The arrow button folds the playlist away. Pop out gives it a window of its own.",
+                        "Make the window bigger and the display shows more."}},
+        {"Skins and modules", {"Right-click anywhere but a song, then choose Skins to change how kWomo looks. Choose Make your own for a copy of the current skin that you can edit.",
+                               "Modules add things such as lyrics. Find them under Settings. All are off until you turn them on. One that declares it goes online shows you what it says it sends, and where, and waits for your yes. Script modules are held to the sites they name."}},
+        {"Where your files are",
+#ifdef _WIN32
+            {"Settings, your last list, skins and modules are in %AppData%\\kwomo."}},
+#elif defined(__APPLE__) || defined(__HAIKU__)
+            {"Settings, your last list, skins and modules are kept together in kWomo's settings folder."}},
+#else
+            {"Settings are in ~/.config/kwomo, your last list in ~/.local/state/kwomo, and skins and modules in ~/.local/share/kwomo.",
+             "If you used an earlier kWomo, choose Settings, then Move settings to standard folders."}},
+#endif
+        {"Something wrong?", {"Open About kWomo, below or on the right-click menu, and click Copy the version number. Then tell us on the project page."}},
+    };
+    return all;
+}
+} // namespace
+
+void App::closePage() {
+    if (menu_.on == &keys_) closeMenu();         // it hangs from the window that's going
+    keys_.canvas.reset();
+    keys_.hot.clear();
+    dirty_ = true;
+}
+
+void App::showPage(Page p) {
+    const char* title = p == Page::Help ? "Help - kWomo" : "Keyboard shortcuts - kWomo";
+    if (!keys_.canvas) {
+        int tall = p == Page::Help ? 800 : 590;  // no taller than the screen
+        SDL_Rect screen{};
+        if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &screen) && screen.h > 0)
+            tall = std::min(tall, static_cast<int>(main_.canvas->fromWindow(static_cast<float>(screen.h))) - 60);
+        auto c = std::make_unique<Canvas>(title, p == Page::Help ? 560 : 760, tall);
+        if (!c->ok()) { say("Can't open another window"); return; }
+        SDL_SetWindowMinimumSize(c->window(), c->toWindow(340), c->toWindow(200));
+        keys_.canvas = std::move(c);
+        SDL_ShowWindow(keys_.canvas->window());
+    } else {
+        SDL_SetWindowTitle(keys_.canvas->window(), title);
+        if (p == Page::Keys && keys_.canvas->width() < 760) SDL_SetWindowSize(keys_.canvas->window(), keys_.canvas->toWindow(760), keys_.canvas->toWindow(590));
+        SDL_RaiseWindow(keys_.canvas->window());
+    }
+    page_ = p;
+    keysScroll_ = 0;
+    dirty_ = true;
+}
+
+void App::drawPage() {
+    Canvas& c = *keys_.canvas;
+    keys_.hot.clear();
+    c.begin(look_.panel);
+    keysScroll_ = std::clamp(keysScroll_, 0.0f, keysRoom_);
+    const float tall = page_ == Page::Help ? drawHelp(c) : drawKeys(c);
+    const float room = std::max(0.0f, tall - c.height());
+    if (room != keysRoom_) { keysRoom_ = room; dirty_ = true; }
+    if (menu_.on == &keys_ && !hanging_) drawMenu(c, menu_.box);
+    if (room > 0) {                              // there's more: a mark at the side says how far down you are
+        const float size = std::max(24.0f, c.height() * c.height() / tall);
+        c.fill({c.width() - 7, keysScroll_ / room * (c.height() - size), 5, size}, look_.line);
+    }
+    c.end();
+}
+
+float App::drawHelp(Canvas& c) {
+    const float x = 20, wide = c.width() - 2 * x;
+    float y = 8 - keysScroll_;
+    for (const Topic& t : topics()) {
+        c.text(t.title, {x, y, wide, kHeading}, 17, look_.text);
+        c.fill({x, y + kHeading - 4, wide, 2}, look_.accent);
+        y += kHeading + 2;
+        for (const char* says : t.says) {
+            std::istringstream words(says);
+            std::string line;
+            const auto put = [&] { c.text(line, {x, y, wide, 21}, 14, look_.text); y += 21; };
+            for (std::string w; words >> w;) {
+                const std::string more = line.empty() ? w : line + ' ' + w;
+                if (!line.empty() && c.textWidth(more, 14, Face::Sans) > wide) { put(); line = w; }
+                else line = more;
+            }
+            put();
+            y += 6;
+        }
+        y += 8;
+    }
+    float at = x;
+    const auto press = [&](float w, const char* label, std::function<void()> then) {
+        if (at > x && at + w > x + wide) { at = x; y += kButton + 8; }
+        const Box b{at, y, w, kButton};
+        at += w + 8;
+        c.fill(b, look_.back);
+        c.frame(b, look_.line);
+        c.text(label, b, 13, look_.text, Face::Sans, Canvas::Centre);
+        keys_.hot.push_back({Hot::Button, b, None, std::move(then), {}, -1});
+    };
+    press(150, "Keyboard shortcuts", [this] { showPage(Page::Keys); });
+    press(120, "Project page", [this] {
+        if (!SDL_OpenURL("https://github.com/utp-products/kwomo")) say("Can't open the page: " + std::string(SDL_GetError()));
+    });
+    const float aboutAt = at, aboutTop = y;
+    press(120, "About kWomo", [this, aboutAt, aboutTop] { openAbout(keys_, aboutAt, aboutTop); });
+    return y + kButton + 16 + keysScroll_;
+}
+
+float App::drawKeys(Canvas& c) {
+    const bool two = c.width() >= 680;
+    const float gap = 20, wide = (c.width() - (two ? 3 : 2) * gap) / (two ? 2 : 1);
+    keysScroll_ = std::clamp(keysScroll_, 0.0f, keysRoom_);
+    float x = gap, y = 8 - keysScroll_, tallest = 0;
+    int n = 0;
+    for (const Section& s : shortcuts()) {
+        if (two && n++ == 2) { x += wide + gap; y = 8 - keysScroll_; }     // two sections to a column
+        c.text(s.title, {x, y, wide, kHeading}, 17, look_.text);
+        c.fill({x, y + kHeading - 4, wide, 2}, look_.accent);
+        y += kHeading + 2;
+        for (const Shortcut& k : s.rows) {
+            float at = x;
+            std::string key;
+            const auto cap = [&] {
+                const float w = std::max(24.0f, c.textWidth(key, 13, Face::Sans) + 12);
+                const Box b{at, y + 3, w, kLine - 6};
+                c.fill(b, look_.back);
+                c.frame(b, look_.line);
+                c.text(key, b, 13, look_.text, Face::Sans, Canvas::Centre);
+                at += w + 4;
+                key.clear();
+            };
+            for (const char* p = k.keys; *p; ++p) {
+                if (*p == ' ') cap();
+                else if (*p == '|') { cap(); c.text("/", {at, y, 8, kLine}, 13, look_.soft, Face::Sans, Canvas::Centre); at += 12; }
+                else key += *p;
+            }
+            cap();
+            const float from = std::max(at + 6, x + kKeys);
+            c.text(k.does, {from, y, x + wide - from, kLine}, 14, look_.text);
+            y += kLine;
+        }
+        y += 12;
+        tallest = std::max(tallest, y + keysScroll_);
+    }
+    return tallest;
+}
+
 // ---------------------------------------------------------------- input
 
 App::View* App::viewOf(SDL_WindowID id) {
     if (hanging_ && id == hanging_->id()) return menu_.on;
     if (main_.canvas && id == main_.canvas->id()) return &main_;
     if (popped_.canvas && id == popped_.canvas->id()) return &popped_;
+    if (keys_.canvas && id == keys_.canvas->id()) return &keys_;
     for (const auto& h : helpers_) if (h->view.canvas && id == h->view.canvas->id()) return &h->view;
     return nullptr;
 }
@@ -1032,6 +1220,7 @@ void App::handle(const SDL_Event& e) {
     case SDL_EVENT_QUIT: quit_ = true; break;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         if (popped_.canvas && e.window.windowID == popped_.canvas->id()) popOut(false);
+        else if (keys_.canvas && e.window.windowID == keys_.canvas->id()) closePage();
         else if (e.window.windowID == main_.canvas->id()) quit_ = true;
         else for (const auto& h : helpers_) if (h->view.canvas && e.window.windowID == h->view.canvas->id()) { turnOff(std::string(h->info.id)); break; }
         break;
@@ -1050,6 +1239,7 @@ void App::handle(const SDL_Event& e) {
             menu_.first = std::clamp(menu_.first - static_cast<int>(e.wheel.y), 0, static_cast<int>(menu_.items.size()) - menu_.shown);
             dirty_ = true;
         } else if (View* v = viewOf(e.wheel.windowID)) {
+            if (v == &keys_) { keysScroll_ -= e.wheel.y * 60; dirty_ = true; return; }
             for (const auto& h : helpers_) if (&h->view == v) {
                 h->scroll -= e.wheel.y * 72;
                 h->yours = SDL_GetTicks() + 6000;
@@ -1078,6 +1268,11 @@ void App::mouse(View& v, const SDL_Event& e) {
     v.mx = inMenu ? menu_.box.x + hanging_->fromWindow(move ? e.motion.x : e.button.x) : v.canvas->fromWindow(move ? e.motion.x : e.button.x);
     v.my = inMenu ? menu_.box.y + hanging_->fromWindow(move ? e.motion.y : e.button.y) : v.canvas->fromWindow(move ? e.motion.y : e.button.y);
     dirty_ = true;
+    if (&v == &keys_ && menu_.on != &keys_) {    // for reading, with a button or two
+        if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT)
+            for (const Hot& h : v.hot) if (h.box.has(v.mx, v.my)) { const auto press = h.press; press(); break; }
+        return;
+    }
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) { // some window managers have SDL report one press twice, sooner than any hand could
         const bool echo = e.button.button == pressed_ && e.button.timestamp - pressedAt_ < 45 * SDL_NS_PER_MS;
         pressed_ = e.button.button;
@@ -1098,6 +1293,7 @@ void App::mouse(View& v, const SDL_Event& e) {
         closeMenu();                             // pressed somewhere else: that only shuts it
         if (e.button.button != SDL_BUTTON_RIGHT) return;
     }
+    if (&v == &keys_) return;
     const auto slideTo = [&](const Hot& h) { h.slide(std::clamp((v.mx - h.box.x - 5) / (h.box.w - 10), 0.0f, 1.0f)); };
 
     if (move) {
@@ -1195,6 +1391,26 @@ void App::key(View& v, const SDL_KeyboardEvent& k) {
         case SDLK_LSHIFT: case SDLK_RSHIFT: case SDLK_LCTRL: case SDLK_RCTRL: return;
         default: closeMenu(); return;
         }
+    }
+    // Ctrl+? is the usual key for shortcuts. Ctrl+/ too, which is the same key on many keyboards, without Shift.
+    const SDL_Keycode typed = SDL_GetKeyFromScancode(k.scancode, k.mod & SDL_KMOD_SHIFT, false);
+    const bool asksKeys = ctrl && (k.key == SDLK_SLASH || k.key == SDLK_QUESTION || typed == SDLK_QUESTION || typed == SDLK_SLASH || k.key == SDLK_KP_DIVIDE);
+    if (k.key == SDLK_F1 || asksKeys) {
+        const Page p = asksKeys ? Page::Keys : Page::Help;
+        if (k.repeat) return;
+        if (keys_.canvas && page_ == p) closePage(); else showPage(p);
+        return;
+    }
+    if (&v == &keys_) {                          // only reading and leaving happen here
+        if (k.key == SDLK_ESCAPE || (ctrl && k.key == SDLK_W)) closePage();
+        else if (ctrl && k.key == SDLK_Q) quit_ = true;
+        else if (k.key == SDLK_UP) keysScroll_ -= 30;
+        else if (k.key == SDLK_DOWN) keysScroll_ += 30;
+        else if (k.key == SDLK_PAGEUP) keysScroll_ -= 200;
+        else if (k.key == SDLK_PAGEDOWN || k.key == SDLK_SPACE) keysScroll_ += 200;
+        else if (k.key == SDLK_HOME) keysScroll_ = 0;
+        else if (k.key == SDLK_END) keysScroll_ = keysRoom_;
+        return;
     }
     const auto go = [&](int row) {
         if (!rows()) return;
@@ -1480,6 +1696,8 @@ void App::openRoot(View& v, float x, float y) {
     menu_.items.push_back({"About kWomo...", [this, &v, x, y] { openAbout(v, x, y); }, {}});
     menu_.items.push_back({"Settings...", [this, &v, x, y] { openSettings(v, x, y); }, {}});
     menu_.items.push_back({"Skins...", [this, &v, x, y] { openSkins(v, x, y); }, {}});
+    menu_.items.push_back({"Help (F1)", [this] { showPage(Page::Help); }, {}});
+    menu_.items.push_back({"Keyboard shortcuts (Ctrl+?)", [this] { showPage(Page::Keys); }, {}});
     placeMenu(v, x, y);
 }
 
@@ -1496,6 +1714,11 @@ void App::openSettings(View& v, float x, float y) {
     }, {}});
 #endif
     if (kMimeApps && defaults::installed()) menu_.items.push_back({"Default player...", [this, &v, x, y] { openDefaults(v, x, y); }, {}});
+    if (defaults::oldFiles(home()))              // only while there's something to move
+        menu_.items.push_back({"Move settings to standard folders", [this] {
+            std::string why;
+            say(defaults::moveOldFiles(home(), why) ? "Moved your settings and last list" : "Couldn't move them: " + why);
+        }, {}});
     if (look_.gear == Look::Needles || look_.gear == Look::Reels)
         menu_.items.push_back({onBeat_ ? "Needles: use real physics" : "Needles: land on the beat", [this] {
             onBeat_ = !onBeat_;
@@ -1540,14 +1763,14 @@ void App::openAbout(View& v, float x, float y) {
     menu_ = {};
     const char* number = SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_VERSION_STRING);
     const std::string version = number ? number : "";
-    menu_.items.push_back({"Back", [this, &v, x, y] { openRoot(v, x, y); }, {}});
+    if (&v != &keys_) menu_.items.push_back({"Back", [this, &v, x, y] { openRoot(v, x, y); }, {}});
     menu_.items.push_back({"kWomo " + version});
     menu_.items.push_back({"Copy the version number", [this, version] {
         say(SDL_SetClipboardText(version.c_str()) ? "Copied " + version : "Couldn't copy");
     }});
     menu_.items.push_back({"MIT License, (c) Jerry W Jackson."});
-    menu_.items.push_back({"The name, icon and Uncle"});
-    menu_.items.push_back({"Tallest's voice are not MIT."});
+    menu_.items.push_back({"The name, icon, and"});
+    menu_.items.push_back({"Uncle Tallest's voice are not MIT."});
     menu_.items.push_back({"Open the project page", [this] {
         if (!SDL_OpenURL("https://github.com/utp-products/kwomo")) say("Can't open the page: " + std::string(SDL_GetError()));
     }});
@@ -2429,9 +2652,9 @@ void App::saveTo(const std::string& path) {
 void App::loadSettings() {
     wide_ = 420;
     tall_ = 420;
-    const std::string dir = home();
-    if (dir.empty()) return;
-    std::ifstream in(fs::u8path(dir + "settings"));
+    const std::string file = settingsFile();
+    if (file.empty()) return;
+    std::ifstream in(fs::u8path(file));
     std::string line;
     while (std::getline(in, line)) {
         const size_t eq = line.find('=');
@@ -2466,10 +2689,11 @@ void App::loadSettings() {
 }
 
 void App::saveSettings() {
-    const std::string dir = home();
-    if (dir.empty()) return;
+    const std::string file = settingsFile();
+    if (file.empty()) return;
     const bool alone = folded_ || popped_.canvas;
-    std::ofstream out(fs::u8path(dir + "settings"));
+    makeRoom(file);
+    std::ofstream out(fs::u8path(file));
     out << "volume=" << volume_ << "\nwidth=" << static_cast<int>(main_.canvas ? main_.canvas->width() : 420)
         << "\nheight=" << (alone || !main_.canvas ? tall_ : static_cast<int>(main_.canvas->height())) << "\nfolded=" << (folded_ ? 1 : 0)
         << "\ntrack=" << (!remember_ ? lastTrack_ : current_ >= 0 ? current_ : selected_)
@@ -2485,7 +2709,11 @@ void App::saveSettings() {
     if (main_.canvas && driver && std::string(driver) != "wayland" && SDL_GetWindowPosition(main_.canvas->window(), &x, &y)
         && !(SDL_GetWindowFlags(main_.canvas->window()) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)))
         out << "left=" << x << "\ntop=" << y << '\n';
-    if (remember_) list_.save(dir + "last.xspf");
+    if (remember_) {
+        const std::string last = lastFile("last.xspf");
+        makeRoom(last);
+        list_.save(last);
+    }
 }
 
 } // namespace kwomo

@@ -91,6 +91,61 @@ std::string listPath() {
     return config.empty() ? "" : config + "/mimeapps.list";
 }
 
+std::string userFile(Place place, const std::string& name, const std::string& data) {
+    if (data.empty()) return "";
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(__HAIKU__)
+    const std::string home = env("HOME", "");
+    std::string base = env(place == Config ? "XDG_CONFIG_HOME" : "XDG_STATE_HOME", "");
+    if (base.empty() || base[0] != '/')          // the rules say to ignore one that isn't a full path
+        base = home.empty() ? "" : home + (place == Config ? "/.config" : "/.local/state");
+    if (!base.empty()) {
+        const std::string now = base + "/kwomo/" + name;
+        std::error_code ec;
+        if (fs::exists(fs::u8path(now), ec) || !fs::exists(fs::u8path(data + name), ec)) return now;
+    }
+#else
+    (void)place;
+#endif
+    return data + name;
+}
+
+namespace {
+struct Old { Place place; const char* name; };
+const Old kOld[] = {{Config, "settings"}, {State, "last.xspf"}, {State, "last.m3u8"}};
+
+// Where one that's still in data would go; "" if it isn't there, or something already is where it'd go.
+std::string goesTo(const Old& o, const std::string& data) {
+    std::error_code ec;
+    if (!fs::is_regular_file(fs::u8path(data + o.name), ec)) return "";
+    // userFile() says data while the old one is in use, so ask it about a home with nothing in data.
+    const std::string to = userFile(o.place, o.name, data + "none/");
+    return to.empty() || to == data + "none/" + o.name || fs::exists(fs::u8path(to), ec) ? "" : to;
+}
+} // namespace
+
+bool oldFiles(const std::string& data) {
+    for (const Old& o : kOld) if (!goesTo(o, data).empty()) return true;
+    return false;
+}
+
+bool moveOldFiles(const std::string& data, std::string& why) {
+    for (const Old& o : kOld) {
+        const std::string to = goesTo(o, data);
+        if (to.empty()) continue;
+        const fs::path from = fs::u8path(data + o.name), dest = fs::u8path(to);
+        std::error_code ec;
+        fs::create_directories(dest.parent_path(), ec);
+        fs::rename(from, dest, ec);
+        if (ec) {                                // the two may be on different drives
+            ec.clear();
+            fs::copy_file(from, dest, ec);
+            if (!ec) fs::remove(from, ec);
+        }
+        if (ec) { why = ec.message(); return false; }
+    }
+    return true;
+}
+
 bool installed() {
     const std::string home = env("HOME", "");
     std::string dirs = env("XDG_DATA_HOME", home + "/.local/share") + ':' + env("XDG_DATA_DIRS", "/usr/local/share:/usr/share");

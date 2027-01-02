@@ -103,6 +103,12 @@ private:
     int stepFor(float w, float h) const;
     int stepWanted(float w) const;
     void drawList(View& v, Box b);
+    enum class Page { Help, Keys };
+    void showPage(Page p);
+    void closePage();
+    void drawPage();
+    float drawHelp(Canvas& c);                   // both say how tall it all is
+    float drawKeys(Canvas& c);
     void drawMenu(Canvas& c, Box b);
     void button(View& v, Name n, Box b, const std::string& label, std::function<void()> press, bool strong = false);
     void iconButton(View& v, Name n, Box b, Icon i, std::function<void()> press, bool strong = false);
@@ -206,7 +212,9 @@ private:
     std::string skin_ = "Receiver";
     std::vector<Skin> skins_;
     Playlist list_;
-    View main_, popped_;
+    View main_, popped_, keys_;                  // keys_: the window for help or the keyboard shortcuts
+    float keysScroll_ = 0, keysRoom_ = 0;        // how far down it, and how far it can go
+    Page page_ = Page::Help;                     // which of the two it shows
     Now now_;
     std::vector<std::unique_ptr<Helper>> helpers_;
     struct Wanted { int wide = 0, tall = 0; std::string id; };

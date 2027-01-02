@@ -13,7 +13,7 @@ there's room.
 kWomo runs on its own, on any Linux desktop, on FreeBSD and on Windows. It's also part of koWM, our window manager, and may pick up a few extras there, but
 it will never need it.
 
-**This is an early build (0.17.0).** It has its first four modules. [See what's coming](ROADMAP.md).
+**This is an early build (0.18.0).** It has its first four modules. [See what's coming](ROADMAP.md).
 
 ## Install
 
@@ -25,7 +25,7 @@ On Debian 13 or Ubuntu 26.04, download the `.deb` made for yours from the releas
 
 ```bash
 sudo apt update
-sudo apt install ./kwomo_0.17.0_debian13_amd64.deb
+sudo apt install ./kwomo_0.18.0_debian13_amd64.deb
 ```
 
 It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your menu. To remove it: `sudo apt remove kwomo`.
@@ -35,7 +35,7 @@ It brings SDL3 and FFmpeg along if you don't have them, and puts kWomo in your m
 On FreeBSD 15.2 (amd64), download the `.pkg` from the releases page. Then, in the folder it landed in:
 
 ```sh
-sudo pkg install ./kwomo_0.17.0_freebsd15.2_amd64.pkg
+sudo pkg install ./kwomo_0.18.0_freebsd15.2_amd64.pkg
 ```
 
 It asks for SDL3, FFmpeg, libcurl and zenity, which draws the **Add** and **Save** windows. To remove it: `sudo pkg delete kwomo`.
@@ -166,10 +166,16 @@ kWomo only ever reads your music. It writes its own settings and last list, and 
 | Ctrl+N | Clear the list |
 | Ctrl+S, Ctrl+Q | Save the list, quit |
 | Tab | Step through the buttons |
+| F1 | Help. Also on the right-click menu |
+| Ctrl+? or Ctrl+/ | Show these shortcuts in kWomo. Also on the right-click menu |
 
 **One window.** Open a song or a list while kWomo is running and that window takes it: a song joins your list and plays, a list or folder
 takes its place (Ctrl+Z goes back). `kwomo --new` opens a second window. On Wayland the window may only be marked as wanting you,
 rather than coming to the front.
+
+**Where your things are** (Linux and FreeBSD). Settings are in `~/.config/kwomo`, the last playlist in `~/.local/state/kwomo`, and
+skins and modules in `~/.local/share/kwomo`. If you had kWomo before 0.18.0, the first two stay where they were until you move them:
+right-click anywhere but a song, then **Settings**, then **Move settings to standard folders**. Or run `kwomo-move-files`.
 
 **Default player.** kWomo asks once, and changes nothing unless you say yes. Change it later by right-clicking, then **Settings**, then
 **Default player**, with songs and playlists apart. Stopping puts back what you had. If nothing else had claimed a kind of file, your

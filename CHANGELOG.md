@@ -2,6 +2,19 @@
 
 What's new in each version, newest first. A release's notes on GitHub come from here.
 
+## 0.18.0
+
+**New**
+
+- **Help.** Press F1, or right-click anywhere but a song and choose **Help**, for the basics in plain words.
+- **Keyboard shortcuts.** Press Ctrl+? (or Ctrl+/), or choose **Keyboard shortcuts** on the same menu, to see them all in a window.
+- **Manual page.** `man kwomo` on Linux and FreeBSD.
+- **XDG folders** on Linux and FreeBSD. Settings are now kept in `~/.config/kwomo` and the last playlist in `~/.local/state/kwomo`. If you had kWomo before, yours are used where they are until you move them: right-click anywhere but a song, then **Settings**, then **Move settings to standard folders**, or run `kwomo-move-files` (`-n` shows what it would do first). Skins and modules stay in `~/.local/share/kwomo`.
+
+**Changed**
+
+- `kwomo-script`, which kWomo runs for modules written in Lua, moved from `lib/kwomo` to `libexec/kwomo`, where Linux and FreeBSD both keep programs that other programs run.
+
 ## 0.17.0
 
 **New**

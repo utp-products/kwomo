@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(kwomo VERSION 0.17.0 LANGUAGES C CXX)
+project(kwomo VERSION 0.18.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,7 +21,8 @@ add_custom_command(OUTPUT ${SKINS}
 # Everything but the window. The tests use only this.
 add_library(kwomo_core STATIC src/Decoder.cpp src/Tags.cpp src/Playlist.cpp src/Engine.cpp src/Modules.cpp src/Find.cpp src/Skin.cpp src/Json.cpp src/Programs.cpp src/Instance.cpp src/Defaults.cpp ${SKINS})
 target_include_directories(kwomo_core PUBLIC src)
-target_compile_definitions(kwomo_core PRIVATE KWOMO_MODULE_DIR="${CMAKE_INSTALL_PREFIX}/lib/kwomo/modules")
+target_compile_definitions(kwomo_core PRIVATE KWOMO_MODULE_DIR="${CMAKE_INSTALL_PREFIX}/lib/kwomo/modules"
+                                              KWOMO_LIBEXEC_DIR="${CMAKE_INSTALL_PREFIX}/libexec/kwomo")
 target_include_directories(kwomo_core SYSTEM PRIVATE third_party)
 target_link_libraries(kwomo_core PUBLIC SDL3::SDL3 Threads::Threads)
 
@@ -111,7 +112,7 @@ target_compile_definitions(kwomo-script-test PRIVATE KWOMO_SCRIPT_TEST)
 if(WIN32)
     install(TARGETS kwomo-script DESTINATION bin)
 else()
-    install(TARGETS kwomo-script DESTINATION lib/kwomo)
+    install(TARGETS kwomo-script DESTINATION libexec/kwomo)     # kWomo runs it; you don't
 endif()
 # The ones that are programs of their own. They're only copied.
 set(PROGRAMS lyrics fetch-lyrics)
@@ -148,6 +149,20 @@ if(UNIX AND NOT APPLE AND NOT HAIKU)
         install(FILES assets/icons/kwomo-${size}.png DESTINATION share/icons/hicolor/${size}x${size}/apps RENAME kwomo.png)
     endforeach()
     # No scalable one: some menus would shrink the big drawing, and it turns to mud when small.
+
+    # Run once by someone who had kWomo before 0.18.0, to move their files where the XDG rules put them.
+    install(PROGRAMS data/kwomo-move-files.sh DESTINATION bin RENAME kwomo-move-files)
+
+    # The manual page. Debian wants them compressed; FreeBSD's ports compress their own.
+    configure_file(data/kwomo.1.in kwomo.1 @ONLY)
+    find_program(GZIP_PROGRAM gzip)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND GZIP_PROGRAM)
+        add_custom_command(OUTPUT kwomo.1.gz COMMAND ${GZIP_PROGRAM} -9nc kwomo.1 > kwomo.1.gz DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/kwomo.1 VERBATIM)
+        add_custom_target(manual ALL DEPENDS kwomo.1.gz)
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/kwomo.1.gz DESTINATION share/man/man1)
+    else()
+        install(FILES ${CMAKE_CURRENT_BINARY_DIR}/kwomo.1 DESTINATION share/man/man1)
+    endif()
 endif()
 
 # A Debian package. packaging/deb.sh builds one the way it should be built.

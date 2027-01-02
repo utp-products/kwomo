@@ -1,0 +1,167 @@
+.TH KWOMO 1 "2027-01-01" "kWomo @PROJECT_VERSION@" "User Commands"
+.SH NAME
+kwomo \- small, quick audio player
+.SH SYNOPSIS
+.B kwomo
+.RB [ \-\-new ]
+.RI [ file | folder | playlist ...]
+.br
+.B kwomo
+.BR \-\-modules " | " \-\-version " | " \-\-help
+.SH DESCRIPTION
+kWomo plays files and playlists with no gap between tracks, and shows less the
+smaller you make its window.
+It plays MP3, FLAC and WAV by itself, and through FFmpeg also M4A, Ogg, Opus,
+WMA and more.
+It reads XSPF, M3U and M3U8 playlists, and saves XSPF or M3U8.
+.PP
+With nothing named, it opens the list you had last time.
+If kWomo is already running, that window gets what you name.
+.SH OPTIONS
+.TP
+.B \-\-new
+Open a second window.
+.TP
+.B \-\-modules
+List the modules.
+.TP
+.B \-\-version
+Print the version.
+.TP
+.B \-\-help
+Print a short summary.
+.SH KEYBOARD
+Press
+.B Ctrl+?
+in kWomo to see these in a window, or
+.B F1
+for help.
+.SS Playing
+.TP
+.B Space
+Play or pause.
+.TP
+.B Left or Right
+Back or ahead 5 seconds.
+.TP
+.B Shift+Left or Right
+Back or ahead 30 seconds.
+.TP
+.B Ctrl+Left or Right
+Previous or next song.
+.TP
+.B + or \-
+Louder or quieter.
+.TP
+.B S
+Shuffle on or off.
+.TP
+.B R
+Repeat: all, one, off.
+.SS The window
+.TP
+.B F
+Fold the playlist away.
+.TP
+.B T or Shift+T
+Next or previous skin.
+.TP
+.B M
+Modules.
+.TP
+.B Tab
+Move between buttons.
+.TP
+.B F1
+Help.
+.TP
+.B Ctrl+?
+These shortcuts.
+.TP
+.B Esc
+Leave the search, or unpick songs.
+.TP
+.B Ctrl+Q
+Quit.
+.SS The playlist
+.TP
+.B Up or Down
+Choose a song.
+.TP
+.B PgUp or PgDn
+Jump ten songs.
+.TP
+.B Home or End
+First or last song.
+.TP
+.B Enter
+Play the chosen song.
+.TP
+.B Shift+Up or Down
+Choose several.
+.TP
+.B Ctrl+A
+Choose them all.
+.TP
+.B Alt+Up or Down
+Move the chosen up or down.
+.TP
+.B Delete
+Remove from the list.
+.TP
+.B J or Ctrl+F
+Find a song.
+.TP
+.B Ctrl+C
+Copy the file's location.
+.TP
+.B Ctrl+Z
+Undo.
+.TP
+.B Ctrl+Y
+Redo.
+.TP
+.B Menu or Shift+F10
+Song menu.
+.SS Files
+.TP
+.B Ctrl+O
+Open, replacing the list.
+.TP
+.B Ctrl+Shift+O
+Add to the list.
+.TP
+.B Ctrl+S
+Save the list.
+.TP
+.B Ctrl+N
+Clear the list.
+.SH ENVIRONMENT
+.TP
+.B KWOMO_MODULES
+One more folder of modules, for trying one out.
+.SH FILES
+.TP
+.I ~/.config/kwomo/settings
+Settings.
+.RB ( XDG_CONFIG_HOME )
+.TP
+.I ~/.local/state/kwomo/last.xspf
+The last playlist.
+.RB ( XDG_STATE_HOME )
+.TP
+.I ~/.local/share/kwomo/
+Your skins and modules, and what modules save.
+.RB ( XDG_DATA_HOME )
+.PP
+Before 0.18.0 the settings and last playlist were kept in the last of these.
+They are still used there until you choose
+.B Move settings to standard folders
+under Settings, or run
+.BR "kwomo\-move\-files" ,
+which moves them and overwrites nothing.
+With
+.B \-n
+it only says what it would do.
+.SH SEE ALSO
+https://github.com/utp\-products/kwomo

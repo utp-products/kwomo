@@ -914,6 +914,27 @@ int main(int argc, char** argv) {
             check(n == f.frames, t.title + ": says " + std::to_string(f.frames) + " frames, has " + std::to_string(n));
         }
     }
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(__HAIKU__)
+    {   // settings and the last list: new places for new people, old ones until they're moved
+        const fs::path top = fs::absolute(dir) / "xdg";
+        const std::string data = (top / "data").string() + "/", config = (top / "config").string();
+        fs::create_directories(top / "data");
+        setenv("XDG_CONFIG_HOME", config.c_str(), 1);
+        const auto where = [&] { return defaults::userFile(defaults::Config, "settings", data); };
+        check(where() == config + "/kwomo/settings", "new settings go with configuration");
+        std::ofstream(data + "settings") << "volume=1\n";
+        check(where() == data + "settings", "old settings are used until moved");
+        fs::create_directories(top / "config" / "kwomo");
+        std::ofstream(config + "/kwomo/settings") << "volume=0\n";
+        check(where() == config + "/kwomo/settings", "moved settings win");
+        check(!defaults::oldFiles(data), "nothing is moved over what's there");
+        fs::remove(config + "/kwomo/settings");
+        std::string why;
+        check(defaults::oldFiles(data) && defaults::moveOldFiles(data, why), "old settings move: " + why);
+        check(fs::exists(config + "/kwomo/settings") && !fs::exists(data + "settings") && !defaults::oldFiles(data), "moved, once");
+        unsetenv("XDG_CONFIG_HOME");
+    }
+#endif
     std::error_code left;
     fs::remove_all(dir, left);                   // Windows won't delete a module while it's loaded
     std::printf("%d passed, %d failed\n", passes, fails);

@@ -42,9 +42,9 @@ std::string scriptRunner() {
     const char* const name = "kwomo-script";
 #endif
     std::vector<fs::path> places;
-    if (const char* base = SDL_GetBasePath()) for (const char* where : {".", "../lib/kwomo"}) places.push_back(fs::u8path(base) / where / name);
-#ifdef KWOMO_MODULE_DIR
-    places.push_back(fs::u8path(KWOMO_MODULE_DIR) / ".." / name);
+    if (const char* base = SDL_GetBasePath()) for (const char* where : {".", "../libexec/kwomo"}) places.push_back(fs::u8path(base) / where / name);
+#ifdef KWOMO_LIBEXEC_DIR
+    places.push_back(fs::u8path(KWOMO_LIBEXEC_DIR) / name);
 #endif
     std::error_code ec;
     for (const fs::path& p : places) if (fs::is_regular_file(p, ec)) return p.lexically_normal().u8string();
